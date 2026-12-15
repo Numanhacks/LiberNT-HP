@@ -66,9 +66,39 @@ UvcNegotiate(
     ULONG Transferred = 0;
     NTSTATUS Status;
 
+    ASSERT(KeGetCurrentIrql() == PASSIVE_LEVEL);
+    ASSERT(Context != NULL);
+    ASSERT(Device != NULL);
+    ASSERT(Context->Format != NULL);
+    ASSERT(Context->Frame != NULL);
+
     Context->ProbeLength = Device->UvcVersion >= 0x0150 ? 48 : Device->UvcVersion >= 0x0110 ? 34 : 26;
+    ASSERT(Context->ProbeLength >= 26 && Context->ProbeLength <= UVC_MAX_PROBE);
 
     RtlZeroMemory(Context->Probe, sizeof(Context->Probe));
+    Status = UvcClassRequest(Device,
+                             TRUE,
+                             UVC_GET_DEF,
+                             UVC_VS_PROBE_CONTROL << 8,
+                             UvcStreamIndex(Device),
+                             Context->Probe,
+                             Context->ProbeLength,
+                             &Transferred);
+    if (!NT_SUCCESS(Status) || Transferred < 26)
+    {
+        RtlZeroMemory(Context->Probe, sizeof(Context->Probe));
+        Status = UvcClassRequest(Device,
+                                 TRUE,
+                                 UVC_GET_CUR,
+                                 UVC_VS_PROBE_CONTROL << 8,
+                                 UvcStreamIndex(Device),
+                                 Context->Probe,
+                                 Context->ProbeLength,
+                                 &Transferred);
+        if (!NT_SUCCESS(Status) || Transferred < 26)
+            RtlZeroMemory(Context->Probe, sizeof(Context->Probe));
+    }
+
     WRITE16(Context->Probe + UVC_PROBE_HINT, UVC_PROBE_HINT_INTERVAL);
     Context->Probe[UVC_PROBE_FORMAT] = Context->Format->Index;
     Context->Probe[UVC_PROBE_FRAME] = Context->Frame->Index;
@@ -78,6 +108,7 @@ UvcNegotiate(
     if (!NT_SUCCESS(Status))
         return Status;
 
+    Transferred = 0;
     Status = UvcClassRequest(Device,
                              TRUE,
                              UVC_GET_CUR,
@@ -96,6 +127,13 @@ UvcNegotiate(
     Context->MaxPayloadSize = READ32(Context->Probe + UVC_PROBE_MAX_PAYLOAD);
     if (Context->MaxFrameSize == 0)
         Context->MaxFrameSize = Context->ImageSize;
+    if (Context->MaxPayloadSize == 0 && !Device->Bulk && Context->Interval != 0)
+    {
+        ULONGLONG BytesPerSecond = ((ULONGLONG)Context->MaxFrameSize * 10000000ULL) / Context->Interval;
+        ULONGLONG PerMicroframe = (BytesPerSecond + 7999ULL) / 8000ULL + 12ULL;
+
+        Context->MaxPayloadSize = PerMicroframe > MAXULONG ? MAXULONG : (ULONG)PerMicroframe;
+    }
 
     return STATUS_SUCCESS;
 }
@@ -109,14 +147,23 @@ UvcChooseAlt(
     PUVC_ALT Best = NULL, Largest = NULL;
     ULONG Index;
 
+    ASSERT(Context != NULL);
+    ASSERT(Device != NULL);
+
     for (Index = 0; Index < Device->StreamAltCount; Index++)
     {
         PUVC_ALT Alt = &Device->Alts[Index];
 
+        if (Alt->Bytes == 0)
+            continue;
         if (!Largest || Alt->Bytes > Largest->Bytes)
             Largest = Alt;
-        if (Alt->Bytes >= Context->MaxPayloadSize && (!Best || Alt->Bytes < Best->Bytes))
+        if (Context->MaxPayloadSize != 0 &&
+            Alt->Bytes >= Context->MaxPayloadSize &&
+            (!Best || Alt->Bytes < Best->Bytes))
+        {
             Best = Alt;
+        }
     }
 
     return Best ? Best : Largest;
@@ -135,6 +182,10 @@ UvcSelectAlternate(
     NTSTATUS Status;
     PURB Urb;
 
+    ASSERT(KeGetCurrentIrql() == PASSIVE_LEVEL);
+    ASSERT(Context != NULL);
+    ASSERT(Device != NULL);
+
     Urb = ExAllocatePoolWithTag(NonPagedPool, Size, LNTUVC_TAG);
     if (!Urb)
         return STATUS_INSUFFICIENT_RESOURCES;
@@ -142,6 +193,8 @@ UvcSelectAlternate(
     RtlZeroMemory(Urb, Size);
     UsbBuildSelectInterfaceRequest(Urb, (USHORT)Size, Device->ConfigHandle, Device->StreamInterface, Alternate);
     Urb->UrbSelectInterface.Interface.Length = GET_USBD_INTERFACE_SIZE(Endpoints);
+    if (Endpoints > 0)
+        Urb->UrbSelectInterface.Interface.Pipes[0].MaximumTransferSize = USBD_DEFAULT_MAXIMUM_TRANSFER_SIZE;
 
     Status = UvcSubmitUrbSync(Device, Urb);
     if (NT_SUCCESS(Status) && Pipe && Urb->UrbSelectInterface.Interface.NumberOfPipes)

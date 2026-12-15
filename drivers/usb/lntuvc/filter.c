@@ -555,6 +555,12 @@ UvcFindFormat(
     LONGLONG Interval = 0;
     ULONG F, I;
 
+    ASSERT(Device != NULL);
+    ASSERT(DataFormat != NULL);
+    ASSERT(OutFormat != NULL);
+    ASSERT(OutFrame != NULL);
+    ASSERT(OutInterval != NULL);
+
     if (!IsEqualGUIDAligned(&DataFormat->MajorFormat, &UVC_KSDATAFORMAT_TYPE_VIDEO))
         return STATUS_NO_MATCH;
 
@@ -566,32 +572,62 @@ UvcFindFormat(
     {
         PUVC_FORMAT Format = &Device->Formats[F];
 
-        if (!IsEqualGUIDAligned(&DataFormat->SubFormat, &Format->SubFormat) ||
-            Header->biCompression != Format->Compression ||
-            Header->biBitCount != UvcImageBits(Format))
-        {
+        if (!IsEqualGUIDAligned(&DataFormat->SubFormat, &Format->SubFormat))
             continue;
+
+        if (Format->FixedSize)
+        {
+            if (Header->biCompression != Format->Compression ||
+                Header->biBitCount != UvcImageBits(Format))
+            {
+                continue;
+            }
+        }
+        else
+        {
+            if ((Header->biCompression != 0 && Header->biCompression != Format->Compression) ||
+                (Header->biBitCount != 0 && Header->biBitCount != UvcImageBits(Format) &&
+                 Header->biBitCount != 16))
+            {
+                continue;
+            }
         }
 
         for (I = 0; I < Format->FrameCount; I++)
         {
             PUVC_FRAME Frame = &Format->Frames[I];
             LONG Height = Header->biHeight < 0 ? -Header->biHeight : Header->biHeight;
+            LONGLONG EffectiveInterval = Interval;
+            ULONG MinInterval = Frame->MinInterval ? Frame->MinInterval : Frame->DefaultInterval;
+            ULONG MaxInterval = Frame->MaxInterval ? Frame->MaxInterval : Frame->DefaultInterval;
 
-            if (Header->biWidth != Frame->Width || Height != Frame->Height ||
+            if (Header->biWidth != Frame->Width || Height != Frame->Height)
+                continue;
+            if (Format->FixedSize &&
+                Header->biSizeImage != 0 &&
                 Header->biSizeImage != UvcImageSize(Format, Frame))
             {
                 continue;
             }
 
-            if (Interval == 0)
-                Interval = Frame->DefaultInterval;
-            if (Interval < Frame->MinInterval || Interval > Frame->MaxInterval)
-                continue;
+            if (EffectiveInterval == 0)
+                EffectiveInterval = Frame->DefaultInterval;
+            if (MinInterval != 0 && MaxInterval != 0)
+            {
+                ULONG LowBound = MinInterval > 1 ? MinInterval - 1 : 0;
+                ULONG HighBound = MaxInterval < MAXULONG ? MaxInterval + 1 : MAXULONG;
+
+                if (EffectiveInterval < LowBound || EffectiveInterval > HighBound)
+                    continue;
+                if (EffectiveInterval < MinInterval)
+                    EffectiveInterval = MinInterval;
+                if (EffectiveInterval > MaxInterval)
+                    EffectiveInterval = MaxInterval;
+            }
 
             *OutFormat = Format;
             *OutFrame = Frame;
-            *OutInterval = UvcNearestInterval(Frame, (ULONG)Interval);
+            *OutInterval = UvcNearestInterval(Frame, (ULONG)EffectiveInterval);
             return STATUS_SUCCESS;
         }
     }
@@ -632,9 +668,13 @@ UvcPinIntersect(
         if (CallerRange->FormatSize >= sizeof(KS_DATARANGE_VIDEO))
         {
             const KS_DATARANGE_VIDEO *Caller = (const KS_DATARANGE_VIDEO *)CallerRange;
+            LONG CallerHeight = Caller->VideoInfoHeader.bmiHeader.biHeight;
 
-            if (Caller->VideoInfoHeader.bmiHeader.biWidth != Range->VideoInfoHeader.bmiHeader.biWidth ||
-                Caller->VideoInfoHeader.bmiHeader.biHeight != Range->VideoInfoHeader.bmiHeader.biHeight)
+            if (CallerHeight < 0)
+                CallerHeight = -CallerHeight;
+            if ((Caller->VideoInfoHeader.bmiHeader.biWidth != 0 || CallerHeight != 0) &&
+                (Caller->VideoInfoHeader.bmiHeader.biWidth != Range->VideoInfoHeader.bmiHeader.biWidth ||
+                 CallerHeight != Range->VideoInfoHeader.bmiHeader.biHeight))
             {
                 return STATUS_NO_MATCH;
             }
@@ -662,9 +702,13 @@ UvcPinIntersect(
         if (CallerRange->FormatSize >= sizeof(KS_DATARANGE_VIDEO2))
         {
             const KS_DATARANGE_VIDEO2 *Caller = (const KS_DATARANGE_VIDEO2 *)CallerRange;
+            LONG CallerHeight = Caller->VideoInfoHeader.bmiHeader.biHeight;
 
-            if (Caller->VideoInfoHeader.bmiHeader.biWidth != Range->VideoInfoHeader.bmiHeader.biWidth ||
-                Caller->VideoInfoHeader.bmiHeader.biHeight != Range->VideoInfoHeader.bmiHeader.biHeight)
+            if (CallerHeight < 0)
+                CallerHeight = -CallerHeight;
+            if ((Caller->VideoInfoHeader.bmiHeader.biWidth != 0 || CallerHeight != 0) &&
+                (Caller->VideoInfoHeader.bmiHeader.biWidth != Range->VideoInfoHeader.bmiHeader.biWidth ||
+                 CallerHeight != Range->VideoInfoHeader.bmiHeader.biHeight))
             {
                 return STATUS_NO_MATCH;
             }

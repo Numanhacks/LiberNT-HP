@@ -26,10 +26,12 @@ DefaultDestDir = 12
 %GenericMfg% = GenericMfg
 
 [GenericMfg]
-%USB\Class_0E&SubClass_03.DeviceDesc%    = lntuvc_Inst, USB\Class_0E&SubClass_03
-%USB\Class_0E&SubClass_01.DeviceDesc%    = lntuvc_Inst, USB\Class_0E&SubClass_01
-%USB\Class_0E.DeviceDesc%                = lntuvc_Inst, USB\Class_0E
-%USB\Vid_174f&Pid_181f&MI_00.DeviceDesc% = lntuvc_Inst, USB\Vid_174f&Pid_181f&MI_00
+%USB\Class_0E&SubClass_03&Prot_00.DeviceDesc% = lntuvc_Inst, USB\Class_0E&SubClass_03&Prot_00
+%USB\Class_0E&SubClass_03.DeviceDesc%         = lntuvc_Inst, USB\Class_0E&SubClass_03
+%USB\Class_0E&SubClass_01&Prot_00.DeviceDesc% = lntuvc_Inst, USB\Class_0E&SubClass_01&Prot_00
+%USB\Class_0E&SubClass_01.DeviceDesc%         = lntuvc_Inst, USB\Class_0E&SubClass_01
+%USB\Class_0E.DeviceDesc%                     = lntuvc_Inst, USB\Class_0E
+%USB\Vid_174f&Pid_181f&MI_00.DeviceDesc%      = lntuvc_Inst, USB\Vid_174f&Pid_181f&MI_00
 
 ;------------------------- USB VIDEO CLASS DRIVER -----------------------
 
@@ -74,7 +76,9 @@ ClassName                              = "Cameras"
 GenericMfg                             = "(Generic USB Video devices)"
 CapturePinName                         = "Capture"
 StillPinName                           = "Still"
-USB\Class_0E&SubClass_03.DeviceDesc    = "USB Video Device"
-USB\Class_0E&SubClass_01.DeviceDesc    = "USB Video Device"
-USB\Class_0E.DeviceDesc                = "USB Video Device"
-USB\Vid_174f&Pid_181f&MI_00.DeviceDesc = "USB Video Device (Integrated Camera)"
+USB\Class_0E&SubClass_03&Prot_00.DeviceDesc = "USB Video Device"
+USB\Class_0E&SubClass_03.DeviceDesc         = "USB Video Device"
+USB\Class_0E&SubClass_01&Prot_00.DeviceDesc = "USB Video Device"
+USB\Class_0E&SubClass_01.DeviceDesc         = "USB Video Device"
+USB\Class_0E.DeviceDesc                     = "USB Video Device"
+USB\Vid_174f&Pid_181f&MI_00.DeviceDesc      = "USB Video Device (Integrated Camera)"
