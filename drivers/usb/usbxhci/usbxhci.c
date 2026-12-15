@@ -3536,9 +3536,24 @@ XHCI_ConfigureSlotEndpoint(
                 (Endpoint->EndpointProperties.TransactionPerMicroframe - 1) : 0;
     if (BurstSize > 0xF)
         BurstSize = 0xF;
-    Mult = (EndpointType == XHCI_ENDPOINT_TYPE_ISOCH_OUT ||
-            EndpointType == XHCI_ENDPOINT_TYPE_ISOCH_IN) ?
-           ((BurstSize > 0x3) ? 0x3 : BurstSize) : 0;
+    if ((EndpointType == XHCI_ENDPOINT_TYPE_ISOCH_OUT ||
+         EndpointType == XHCI_ENDPOINT_TYPE_ISOCH_IN ||
+         EndpointType == XHCI_ENDPOINT_TYPE_INTERRUPT_OUT ||
+         EndpointType == XHCI_ENDPOINT_TYPE_INTERRUPT_IN) &&
+        Endpoint->EndpointProperties.DeviceSpeed == UsbHighSpeed &&
+        BurstSize > 0x2)
+    {
+        BurstSize = 0x2;
+    }
+    Mult = 0;
+    if ((EndpointType == XHCI_ENDPOINT_TYPE_ISOCH_OUT ||
+         EndpointType == XHCI_ENDPOINT_TYPE_ISOCH_IN) &&
+        Endpoint->EndpointProperties.DeviceSpeed == UsbSuperSpeed)
+    {
+        Mult = (BurstSize > 0x2) ? 0x2 : BurstSize;
+    }
+    ASSERT(Endpoint->EndpointProperties.DeviceSpeed == UsbSuperSpeed || Mult == 0);
+    ASSERT(Mult <= 0x2);
     Interval = XHCI_CalculateEndpointInterval(&Endpoint->EndpointProperties,
                                               EndpointType);
     if ((EndpointType == XHCI_ENDPOINT_TYPE_ISOCH_OUT ||
