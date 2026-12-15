@@ -3872,9 +3872,14 @@ DxgkpExpandSystemRootPrefix(
     static const WCHAR Token[] = L"%SystemRoot%";
     const SIZE_T TokenLen = RTL_NUMBER_OF(Token) - 1;
     const WCHAR *Text = (const WCHAR *)InputData;
+    WCHAR Root[MAX_PATH];
+    SIZE_T RootLen;
     SIZE_T Chars;
-    WCHAR Suffix[MAX_PATH];
-    SIZE_T SuffixLen;
+    SIZE_T Cursor;
+    SIZE_T TotalChars = 0;
+    BOOLEAN AnyExpanded = FALSE;
+    PWSTR Buffer;
+    PWSTR Dest;
 
     *OutBuffer = NULL;
     *OutBytes = 0;
@@ -3886,21 +3891,95 @@ DxgkpExpandSystemRootPrefix(
         return STATUS_SUCCESS;
     }
 
+    wcsncpy(Root, SharedUserData->NtSystemRoot, RTL_NUMBER_OF(Root) - 1);
+    Root[RTL_NUMBER_OF(Root) - 1] = UNICODE_NULL;
+    RootLen = wcslen(Root);
+    while (RootLen > 0 && Root[RootLen - 1] == L'\\')
+        Root[--RootLen] = UNICODE_NULL;
+
     Chars = InputBytes / sizeof(WCHAR);
-    if (_wcsnicmp(Text, Token, TokenLen) != 0)
+    if (ValueType == REG_SZ)
+    {
+        WCHAR Suffix[MAX_PATH];
+        SIZE_T SuffixLen = 0;
+
+        if (_wcsnicmp(Text, Token, TokenLen) != 0)
+            return STATUS_SUCCESS;
+        while (TokenLen + SuffixLen < Chars &&
+               Text[TokenLen + SuffixLen] != UNICODE_NULL &&
+               SuffixLen + 1 < RTL_NUMBER_OF(Suffix))
+        {
+            Suffix[SuffixLen] = Text[TokenLen + SuffixLen];
+            ++SuffixLen;
+        }
+        Suffix[SuffixLen] = UNICODE_NULL;
+        return DxgkpBuildSystemRootRelativeValue(Suffix, ValueType, OutBuffer, OutBytes);
+    }
+
+    Cursor = 0;
+    while (Cursor < Chars && Text[Cursor] != UNICODE_NULL)
+    {
+        SIZE_T EntryLen = 0;
+        while (Cursor + EntryLen < Chars && Text[Cursor + EntryLen] != UNICODE_NULL)
+            ++EntryLen;
+        if (EntryLen >= TokenLen && _wcsnicmp(Text + Cursor, Token, TokenLen) == 0)
+        {
+            AnyExpanded = TRUE;
+            TotalChars += RootLen + (EntryLen - TokenLen) + 1;
+        }
+        else
+        {
+            TotalChars += EntryLen + 1;
+        }
+        Cursor += EntryLen;
+        if (Cursor < Chars && Text[Cursor] == UNICODE_NULL)
+            ++Cursor;
+    }
+    if (!AnyExpanded)
         return STATUS_SUCCESS;
 
-    SuffixLen = 0;
-    while (TokenLen + SuffixLen < Chars &&
-           Text[TokenLen + SuffixLen] != UNICODE_NULL &&
-           SuffixLen + 1 < RTL_NUMBER_OF(Suffix))
-    {
-        Suffix[SuffixLen] = Text[TokenLen + SuffixLen];
-        ++SuffixLen;
-    }
-    Suffix[SuffixLen] = UNICODE_NULL;
+    TotalChars += 1;
+    if (TotalChars > 16384)
+        return STATUS_INVALID_PARAMETER;
 
-    return DxgkpBuildSystemRootRelativeValue(Suffix, ValueType, OutBuffer, OutBytes);
+    Buffer = ExAllocatePoolWithTag(PagedPool, TotalChars * sizeof(WCHAR), TAG_DXGK_REGISTRY);
+    if (Buffer == NULL)
+        return STATUS_INSUFFICIENT_RESOURCES;
+
+    Dest = Buffer;
+    Cursor = 0;
+    while (Cursor < Chars && Text[Cursor] != UNICODE_NULL)
+    {
+        SIZE_T EntryLen = 0;
+        while (Cursor + EntryLen < Chars && Text[Cursor + EntryLen] != UNICODE_NULL)
+            ++EntryLen;
+        if (EntryLen >= TokenLen && _wcsnicmp(Text + Cursor, Token, TokenLen) == 0)
+        {
+            SIZE_T TailLen = EntryLen - TokenLen;
+            RtlCopyMemory(Dest, Root, RootLen * sizeof(WCHAR));
+            Dest += RootLen;
+            if (TailLen > 0)
+            {
+                RtlCopyMemory(Dest, Text + Cursor + TokenLen, TailLen * sizeof(WCHAR));
+                Dest += TailLen;
+            }
+        }
+        else
+        {
+            RtlCopyMemory(Dest, Text + Cursor, EntryLen * sizeof(WCHAR));
+            Dest += EntryLen;
+        }
+        *Dest++ = UNICODE_NULL;
+        Cursor += EntryLen;
+        if (Cursor < Chars && Text[Cursor] == UNICODE_NULL)
+            ++Cursor;
+    }
+    *Dest++ = UNICODE_NULL;
+    ASSERT((SIZE_T)(Dest - Buffer) == TotalChars);
+
+    *OutBuffer = Buffer;
+    *OutBytes = (ULONG)(TotalChars * sizeof(WCHAR));
+    return STATUS_SUCCESS;
 }
 
 static NTSTATUS
