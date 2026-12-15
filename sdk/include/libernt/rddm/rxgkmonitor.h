@@ -18,6 +18,7 @@
 typedef struct _RXGK_MONITOR_DESCRIPTOR
 {
     ULONG VideoOutputTechnology;
+    ULONG ChildUid;
     ULONG EdidLength;
     UCHAR Edid[RXGK_MONITOR_EDID_MAX_SIZE];
 } RXGK_MONITOR_DESCRIPTOR, *PRXGK_MONITOR_DESCRIPTOR;

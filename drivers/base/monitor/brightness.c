@@ -22,6 +22,8 @@ static const GUID MonitorGuidBrightness =
     { 0xFDE5BBA4, 0xB3F9, 0x46FB, { 0xBD, 0xAA, 0x07, 0x28, 0xCE, 0x31, 0x00, 0xB4 } };
 static const GUID MonitorGuidBrightness2 =
     { 0x148A3C98, 0x0ECD, 0x465A, { 0xB6, 0x34, 0xB0, 0x5F, 0x19, 0x5F, 0x77, 0x39 } };
+static const GUID MonitorGuidBrightness3 =
+    { 0x197A4A6E, 0x0391, 0x4322, { 0x96, 0xEA, 0xC2, 0x76, 0x0F, 0x88, 0x1D, 0x3A } };
 static const GUID MonitorGuidAcDcPowerSource =
     { 0x5D3E9A59, 0xE9D5, 0x4B00, { 0xA6, 0xBD, 0xFF, 0x34, 0xFF, 0x51, 0x65, 0x48 } };
 static const GUID MonitorGuidAcpiInterfaceStandard2 =
@@ -30,6 +32,7 @@ static const GUID MonitorGuidAcpiInterfaceStandard2 =
 typedef enum _MONITOR_BRIGHTNESS_SOURCE
 {
     MonitorBrightnessKmd,
+    MonitorBrightnessKmd3,
     MonitorBrightnessAcpi
 } MONITOR_BRIGHTNESS_SOURCE;
 
@@ -38,6 +41,11 @@ typedef struct _MONITOR_BRIGHTNESS
     KMUTEX Lock;
     MONITOR_BRIGHTNESS_SOURCE Source;
     DXGK_BRIGHTNESS_INTERFACE Interface;
+    DXGK_BRIGHTNESS_INTERFACE_3 Interface3;
+    ULONG ChildUid;
+    ULONG MinMillinits;
+    ULONG MaxMillinits;
+    ULONG StepMillinits;
     UCHAR Levels[MONITOR_BRIGHTNESS_LEVELS];
     ULONG LevelCount;
     UCHAR Current;
@@ -278,15 +286,151 @@ MonitorQueryBrightnessInterface(
 }
 
 static
+ULONG
+MonitorPercentToMillinits(
+    _In_ const MONITOR_BRIGHTNESS *Brightness,
+    _In_ UCHAR Percent)
+{
+    ULONGLONG Span;
+    ULONG Value;
+
+    ASSERT(Brightness != NULL);
+    ASSERT(Brightness->MaxMillinits >= Brightness->MinMillinits);
+    ASSERT(Percent <= 100);
+
+    Span = (ULONGLONG)Brightness->MaxMillinits - Brightness->MinMillinits;
+    Value = Brightness->MinMillinits + (ULONG)((Span * Percent + 50ULL) / 100ULL);
+    if (Brightness->StepMillinits > 1)
+    {
+        ULONG Offset = Value - Brightness->MinMillinits;
+
+        Offset = ((Offset + Brightness->StepMillinits / 2) / Brightness->StepMillinits) * Brightness->StepMillinits;
+        Value = Brightness->MinMillinits + Offset;
+        if (Value > Brightness->MaxMillinits)
+            Value = Brightness->MaxMillinits;
+    }
+    return Value;
+}
+
+static
+UCHAR
+MonitorMillinitsToPercent(
+    _In_ const MONITOR_BRIGHTNESS *Brightness,
+    _In_ ULONG Millinits)
+{
+    ULONGLONG Span;
+
+    ASSERT(Brightness != NULL);
+    ASSERT(Brightness->MaxMillinits >= Brightness->MinMillinits);
+
+    if (Millinits <= Brightness->MinMillinits)
+        return 0;
+    if (Millinits >= Brightness->MaxMillinits)
+        return 100;
+    Span = (ULONGLONG)Brightness->MaxMillinits - Brightness->MinMillinits;
+    if (Span == 0)
+        return 100;
+    return (UCHAR)min((((ULONGLONG)(Millinits - Brightness->MinMillinits) * 100ULL) + (Span / 2)) / Span, 100ULL);
+}
+
+static
+BOOLEAN
+MonitorBrightnessFromMiniport3(
+    _In_ PMONITOR_DEVICE_EXTENSION DeviceExtension,
+    _Inout_ PMONITOR_BRIGHTNESS Brightness,
+    _In_ ULONG ChildUid)
+{
+    DXGK_BRIGHTNESS_GET_NIT_RANGES_OUT Ranges;
+    DXGK_BRIGHTNESS_GET_OUT Current;
+    ULONG RangeCount, Index;
+    ULONG MinNits = MAXULONG;
+    ULONG MaxNits = 0;
+    ULONG StepNits = 0;
+    NTSTATUS Status;
+
+    PAGED_CODE();
+    ASSERT(DeviceExtension != NULL);
+    ASSERT(Brightness != NULL);
+
+    Status = MonitorQueryInterface(DeviceExtension, &MonitorGuidBrightness3, DXGK_BRIGHTNESS_INTERFACE_VERSION_3,
+                                   (PINTERFACE)&Brightness->Interface3, sizeof(Brightness->Interface3));
+    if (!NT_SUCCESS(Status))
+    {
+        RtlZeroMemory(&Brightness->Interface3, sizeof(Brightness->Interface3));
+        return FALSE;
+    }
+
+    if (!Brightness->Interface3.SetBrightness || !Brightness->Interface3.GetBrightness ||
+        !Brightness->Interface3.GetNitRanges)
+    {
+        if (Brightness->Interface3.InterfaceDereference)
+            Brightness->Interface3.InterfaceDereference(Brightness->Interface3.Context);
+        RtlZeroMemory(&Brightness->Interface3, sizeof(Brightness->Interface3));
+        return FALSE;
+    }
+
+    RtlZeroMemory(&Ranges, sizeof(Ranges));
+    Status = Brightness->Interface3.GetNitRanges(Brightness->Interface3.Context, ChildUid, &Ranges);
+    RangeCount = Ranges.NormalRangeCount ? Ranges.NormalRangeCount : Ranges.RangeCount;
+    if (RangeCount > DXGK_BRIGHTNESS_MAXIMUM_NIT_RANGE_COUNT)
+        RangeCount = DXGK_BRIGHTNESS_MAXIMUM_NIT_RANGE_COUNT;
+    if (NT_SUCCESS(Status))
+    {
+        for (Index = 0; Index < RangeCount; Index++)
+        {
+            const DXGK_BRIGHTNESS_NIT_RANGE *Range = &Ranges.SupportedRanges[Index];
+
+            if (Range->MaximumLevelMillinit < Range->MinimumLevelMillinit)
+                continue;
+            if (Range->MinimumLevelMillinit < MinNits)
+                MinNits = Range->MinimumLevelMillinit;
+            if (Range->MaximumLevelMillinit > MaxNits)
+                MaxNits = Range->MaximumLevelMillinit;
+            if (Range->StepSizeMillinit != 0 && (StepNits == 0 || Range->StepSizeMillinit < StepNits))
+                StepNits = Range->StepSizeMillinit;
+        }
+    }
+
+    if (!NT_SUCCESS(Status) || RangeCount == 0 || MinNits > MaxNits || MaxNits == 0)
+    {
+        if (Brightness->Interface3.InterfaceDereference)
+            Brightness->Interface3.InterfaceDereference(Brightness->Interface3.Context);
+        RtlZeroMemory(&Brightness->Interface3, sizeof(Brightness->Interface3));
+        return FALSE;
+    }
+
+    Brightness->Source = MonitorBrightnessKmd3;
+    Brightness->ChildUid = ChildUid;
+    Brightness->MinMillinits = MinNits;
+    Brightness->MaxMillinits = MaxNits;
+    Brightness->StepMillinits = StepNits;
+    for (Index = 0; Index < MONITOR_BRIGHTNESS_LEVELS; Index++)
+        MonitorAddLevel(Brightness, Index);
+
+    RtlZeroMemory(&Current, sizeof(Current));
+    if (NT_SUCCESS(Brightness->Interface3.GetBrightness(Brightness->Interface3.Context, ChildUid, &Current)))
+        Brightness->Current = MonitorMillinitsToPercent(Brightness, Current.CurrentBrightnessMillinits);
+    else
+        Brightness->Current = 100;
+    Brightness->Ac = Brightness->Current;
+    Brightness->Dc = Brightness->Current;
+    return TRUE;
+}
+
+static
 BOOLEAN
 MonitorBrightnessFromMiniport(
     _In_ PMONITOR_DEVICE_EXTENSION DeviceExtension,
-    _Inout_ PMONITOR_BRIGHTNESS Brightness)
+    _Inout_ PMONITOR_BRIGHTNESS Brightness,
+    _In_ ULONG ChildUid)
 {
     UCHAR Levels[MONITOR_BRIGHTNESS_LEVELS];
     UCHAR Count = 0, Current = 0;
     ULONG Index;
     NTSTATUS Status;
+
+    if (MonitorBrightnessFromMiniport3(DeviceExtension, Brightness, ChildUid))
+        return TRUE;
 
     if (!NT_SUCCESS(MonitorQueryBrightnessInterface(DeviceExtension, &Brightness->Interface)))
         return FALSE;
@@ -420,9 +564,22 @@ MonitorBrightnessApplyLocked(
         return STATUS_SUCCESS;
 
     if (Brightness->Source == MonitorBrightnessKmd)
+    {
         Status = Brightness->Interface.SetBrightness(Brightness->Interface.Context, MonitorNearestLevel(Brightness, Level));
+    }
+    else if (Brightness->Source == MonitorBrightnessKmd3)
+    {
+        DXGK_BRIGHTNESS_SET_IN SetIn;
+
+        RtlZeroMemory(&SetIn, sizeof(SetIn));
+        SetIn.BrightnessMillinits = MonitorPercentToMillinits(Brightness, MonitorNearestLevel(Brightness, Level));
+        SetIn.TransitionTimeMs = 0;
+        Status = Brightness->Interface3.SetBrightness(Brightness->Interface3.Context, Brightness->ChildUid, &SetIn);
+    }
     else
+    {
         Status = MonitorAcpiSetLevel(DeviceExtension, MonitorNearestLevel(Brightness, Level));
+    }
     if (NT_SUCCESS(Status))
     {
         Brightness->Current = Level;
@@ -746,24 +903,30 @@ MonitorBrightnessDeviceControl(
                 return STATUS_BUFFER_TOO_SMALL;
             Display = Irp->AssociatedIrp.SystemBuffer;
             KeWaitForSingleObject(&Brightness->Lock, Executive, KernelMode, FALSE, NULL);
-            Display->ucDisplayPolicy = DISPLAYPOLICY_DC;
-            Display->ucACBrightness = Brightness->Current;
-            Display->ucDCBrightness = Brightness->Current;
+            Display->ucDisplayPolicy = Brightness->OnDc ? DISPLAYPOLICY_DC : DISPLAYPOLICY_AC;
+            Display->ucACBrightness = Brightness->Ac;
+            Display->ucDCBrightness = Brightness->Dc;
             KeReleaseMutex(&Brightness->Lock, FALSE);
             Irp->IoStatus.Information = sizeof(DISPLAY_BRIGHTNESS);
             return STATUS_SUCCESS;
 
         case IOCTL_VIDEO_SET_DISPLAY_BRIGHTNESS:
+        {
+            BOOLEAN SetAc;
+            BOOLEAN SetDc;
+
             if (InputLength < sizeof(DISPLAY_BRIGHTNESS))
                 return STATUS_BUFFER_TOO_SMALL;
             Display = Irp->AssociatedIrp.SystemBuffer;
-            if (!(Display->ucDisplayPolicy & DISPLAYPOLICY_BOTH) || (Display->ucDisplayPolicy & ~DISPLAYPOLICY_BOTH) ||
-                Display->ucDCBrightness > 100)
-            {
+            if (!(Display->ucDisplayPolicy & DISPLAYPOLICY_BOTH) || (Display->ucDisplayPolicy & ~DISPLAYPOLICY_BOTH))
                 return STATUS_INVALID_PARAMETER;
-            }
-            return MonitorBrightnessUpdate(DeviceExtension, TRUE, Display->ucDCBrightness, TRUE, Display->ucDCBrightness,
-                                           TRUE);
+            SetAc = (Display->ucDisplayPolicy & DISPLAYPOLICY_AC) != 0;
+            SetDc = (Display->ucDisplayPolicy & DISPLAYPOLICY_DC) != 0;
+            if ((SetAc && Display->ucACBrightness > 100) || (SetDc && Display->ucDCBrightness > 100))
+                return STATUS_INVALID_PARAMETER;
+            return MonitorBrightnessUpdate(DeviceExtension, SetAc, Display->ucACBrightness, SetDc,
+                                           Display->ucDCBrightness, TRUE);
+        }
     }
     return STATUS_NOT_SUPPORTED;
 }
@@ -824,6 +987,7 @@ MonitorBrightnessStart(
     ULONG Values[MONITOR_BRIGHTNESS_LEVELS + 2];
     PMONITOR_BRIGHTNESS Brightness;
     ULONG Technology;
+    ULONG ChildUid;
     NTSTATUS Status;
     ULONG Count;
 
@@ -834,6 +998,7 @@ MonitorBrightnessStart(
     if (!NT_SUCCESS(MonitorQueryDescriptor(DeviceExtension, &Descriptor)))
         return;
     Technology = Descriptor->VideoOutputTechnology;
+    ChildUid = Descriptor->ChildUid;
     ExFreePoolWithTag(Descriptor, MONITOR_TAG);
     if (Technology != (ULONG)D3DKMDT_VOT_INTERNAL &&
         Technology != (ULONG)D3DKMDT_VOT_DISPLAYPORT_EMBEDDED &&
@@ -847,7 +1012,7 @@ MonitorBrightnessStart(
         return;
     KeInitializeMutex(&Brightness->Lock, 0);
 
-    if (!MonitorBrightnessFromMiniport(DeviceExtension, Brightness) &&
+    if (!MonitorBrightnessFromMiniport(DeviceExtension, Brightness, ChildUid) &&
         !MonitorBrightnessFromAcpi(DeviceExtension, Brightness))
     {
         DPRINT1("Integrated panel has no brightness control\n");
@@ -858,10 +1023,10 @@ MonitorBrightnessStart(
     }
 
     DPRINT1("Integrated panel brightness %u%% through %s, %lu levels\n", Brightness->Current,
-            Brightness->Source == MonitorBrightnessKmd ? "the display miniport" : "ACPI", Brightness->LevelCount);
+            Brightness->Source == MonitorBrightnessAcpi ? "ACPI" : "the display miniport", Brightness->LevelCount);
     DeviceExtension->Brightness = Brightness;
 
-    if (Brightness->Source == MonitorBrightnessKmd)
+    if (Brightness->Source != MonitorBrightnessAcpi)
         (VOID)MonitorAcpiEvalIntegers(DeviceExtension, "_BCL", Values, RTL_NUMBER_OF(Values), &Count);
     MonitorAcpiHotkeysStart(DeviceExtension);
 
@@ -919,6 +1084,8 @@ MonitorBrightnessStop(
     DeviceExtension->Brightness = NULL;
     if (Brightness->Source == MonitorBrightnessKmd && Brightness->Interface.InterfaceDereference)
         Brightness->Interface.InterfaceDereference(Brightness->Interface.Context);
+    else if (Brightness->Source == MonitorBrightnessKmd3 && Brightness->Interface3.InterfaceDereference)
+        Brightness->Interface3.InterfaceDereference(Brightness->Interface3.Context);
     ExFreePoolWithTag(Brightness, MONITOR_TAG);
 }
 

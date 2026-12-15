@@ -2305,6 +2305,7 @@ DxgkpChildQueryMonitorDescriptor(
         Descriptor = Irp->AssociatedIrp.SystemBuffer;
         RtlZeroMemory(Descriptor, sizeof(*Descriptor));
         Descriptor->VideoOutputTechnology = ChildExt->Descriptor.ChildCapabilities.Type.VideoOutput.InterfaceTechnology;
+        Descriptor->ChildUid = ChildExt->Descriptor.ChildUid;
         DxgkpChildCopyEdid(ChildExt, Descriptor->Edid, &Descriptor->EdidLength);
         Information = sizeof(*Descriptor);
     }

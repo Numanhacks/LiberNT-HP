@@ -97,6 +97,20 @@ START_TEST(LcdBrightness)
         ok_eq_uint(Current.ucDCBrightness, Target);
     }
 
+    {
+        DISPLAY_BRIGHTNESS Single;
+        DWORD Bytes = 0;
+
+        ZeroMemory(&Single, sizeof(Single));
+        Single.ucDisplayPolicy = DISPLAYPOLICY_AC;
+        Single.ucACBrightness = Original.ucACBrightness;
+        Single.ucDCBrightness = 255;
+        Ok = DeviceIoControl(Lcd, IOCTL_VIDEO_SET_DISPLAY_BRIGHTNESS, &Single, sizeof(Single), NULL, 0, &Bytes, NULL);
+        ok(Ok, "IOCTL_VIDEO_SET_DISPLAY_BRIGHTNESS with DISPLAYPOLICY_AC failed with %lu\n", GetLastError());
+        if (Ok && QueryBrightness(Lcd, &Current))
+            ok_eq_uint(Current.ucACBrightness, Original.ucACBrightness);
+    }
+
     Ok = SetBrightness(Lcd, Original.ucACBrightness, Original.ucDCBrightness);
     ok(Ok, "Restoring brightness %u/%u failed with %lu\n", Original.ucACBrightness, Original.ucDCBrightness,
        GetLastError());

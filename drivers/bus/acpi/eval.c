@@ -1573,6 +1573,19 @@ EvalMethodOnHandleInternal(
     return Status;
 }
 
+static
+BOOLEAN
+EvalDisplayChildHasBcl(
+    _In_ ACPI_HANDLE ChildHandle)
+{
+    ACPI_HANDLE MethodHandle = NULL;
+
+    ASSERT(KeGetCurrentIrql() == PASSIVE_LEVEL);
+    ASSERT(ChildHandle != NULL);
+
+    return ACPI_SUCCESS(AcpiGetHandle(ChildHandle, "_BCL", &MethodHandle)) && MethodHandle != NULL;
+}
+
 NTSTATUS
 EvalFindDisplayChildByAcpiUid(
     _In_ ACPI_HANDLE AdapterHandle,
@@ -1580,7 +1593,12 @@ EvalFindDisplayChildByAcpiUid(
     _Out_ ACPI_HANDLE *ChildHandle)
 {
     ACPI_HANDLE Current = NULL;
+    ACPI_HANDLE LowMatch = NULL;
+    ACPI_HANDLE BclMatch = NULL;
+    ACPI_HANDLE ZeroMatch = NULL;
     ACPI_STATUS AcpiStatus;
+
+    ASSERT(KeGetCurrentIrql() == PASSIVE_LEVEL);
 
     if (AdapterHandle == NULL || ChildHandle == NULL)
         return STATUS_INVALID_PARAMETER;
@@ -1597,7 +1615,7 @@ EvalFindDisplayChildByAcpiUid(
                                        Current,
                                        &Next);
         if (AcpiStatus == AE_NOT_FOUND)
-            return STATUS_NOT_FOUND;
+            break;
         if (ACPI_FAILURE(AcpiStatus))
             return STATUS_ACPI_INVALID_DATA;
 
@@ -1611,13 +1629,57 @@ EvalFindDisplayChildByAcpiUid(
                                         &AdrBuffer);
         if (ACPI_SUCCESS(AcpiStatus) &&
             AdrObject.Type == ACPI_TYPE_INTEGER &&
-            AdrObject.Integer.Value <= MAXULONG &&
-            (ULONG)AdrObject.Integer.Value == ChildAcpiUid)
+            AdrObject.Integer.Value <= MAXULONG)
         {
-            *ChildHandle = Current;
-            return STATUS_SUCCESS;
+            ULONG Adr = (ULONG)AdrObject.Integer.Value;
+
+            if (ChildAcpiUid != 0)
+            {
+                if (Adr == ChildAcpiUid)
+                {
+                    *ChildHandle = Current;
+                    return STATUS_SUCCESS;
+                }
+                if (LowMatch == NULL &&
+                    (ChildAcpiUid & 0xFFFFUL) != 0 &&
+                    (Adr & 0xFFFFUL) == (ChildAcpiUid & 0xFFFFUL))
+                {
+                    LowMatch = Current;
+                }
+            }
+            else if (Adr == 0)
+            {
+                if (EvalDisplayChildHasBcl(Current))
+                {
+                    *ChildHandle = Current;
+                    return STATUS_SUCCESS;
+                }
+                if (ZeroMatch == NULL)
+                    ZeroMatch = Current;
+            }
         }
+
+        if (ChildAcpiUid == 0 && BclMatch == NULL && EvalDisplayChildHasBcl(Current))
+            BclMatch = Current;
     }
+
+    if (LowMatch != NULL)
+    {
+        *ChildHandle = LowMatch;
+        return STATUS_SUCCESS;
+    }
+    if (BclMatch != NULL)
+    {
+        *ChildHandle = BclMatch;
+        return STATUS_SUCCESS;
+    }
+    if (ZeroMatch != NULL)
+    {
+        *ChildHandle = ZeroMatch;
+        return STATUS_SUCCESS;
+    }
+
+    return STATUS_NOT_FOUND;
 }
 
 /**

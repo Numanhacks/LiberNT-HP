@@ -1096,6 +1096,39 @@ SoftGpuQueryAcpiPanelEdid(
     Device->EdidLength = SOFTGPU_EDID_SIZE;
 }
 
+static BOOLEAN
+SoftGpuAcpiChildHasBcl(
+    _In_ PDXGK_INTERFACE DxgkInterface,
+    _In_ ULONG ChildAcpiUid,
+    _Out_writes_bytes_(SOFTGPU_ACPI_OUTPUT_SIZE) PACPI_EVAL_OUTPUT_BUFFER Output)
+{
+    ACPI_EVAL_INPUT_BUFFER_COMPLEX Input;
+    PACPI_METHOD_ARGUMENT Argument;
+    PUCHAR End;
+
+    PAGED_CODE();
+    ASSERT(DxgkInterface != NULL);
+    ASSERT(DxgkInterface->DxgkCbEvalAcpiMethod != NULL);
+    ASSERT(Output != NULL);
+
+    RtlZeroMemory(&Input, sizeof(Input));
+    RtlZeroMemory(Output, SOFTGPU_ACPI_OUTPUT_SIZE);
+    Input.Signature = DXGK_ACPI_USE_ACPI_UID;
+    Input.MethodNameAsUlong = ACPI_METHOD_OUTPUT_BCL;
+    if (!NT_SUCCESS(DxgkInterface->DxgkCbEvalAcpiMethod(DxgkInterface->DeviceHandle,
+                                                        ChildAcpiUid,
+                                                        &Input,
+                                                        sizeof(Input),
+                                                        Output,
+                                                        SOFTGPU_ACPI_OUTPUT_SIZE)))
+    {
+        return FALSE;
+    }
+
+    Argument = SoftGpuAcpiFirstArgument(Output, SOFTGPU_ACPI_OUTPUT_SIZE, &End);
+    return Argument != NULL && Output->Count >= 3;
+}
+
 static VOID
 SoftGpuQueryAcpiPanel(
     _Inout_ PSOFTGPU_DEVICE Device,
@@ -1104,10 +1137,14 @@ SoftGpuQueryAcpiPanel(
     ACPI_EVAL_INPUT_BUFFER_COMPLEX Input;
     PACPI_EVAL_OUTPUT_BUFFER Output;
     PACPI_METHOD_ARGUMENT Argument;
+    ULONG Candidates[16];
+    ULONG CandidateCount = 0;
     PUCHAR End;
     ULONG Index;
 
     PAGED_CODE();
+    ASSERT(Device != NULL);
+    ASSERT(DxgkInterface != NULL);
 
     Device->ChildAcpiUid = 0;
     Device->ChildOutputTechnology = D3DKMDT_VOT_OTHER;
@@ -1137,20 +1174,53 @@ SoftGpuQueryAcpiPanel(
                 break;
             }
             if (Argument->Type == ACPI_METHOD_ARGUMENT_INTEGER &&
-                Argument->DataLength >= sizeof(ULONG) &&
-                (Argument->Argument & SOFTGPU_ACPI_DOD_ID_SCHEME) != 0 &&
-                (Argument->Argument & SOFTGPU_ACPI_DOD_TYPE_MASK) == SOFTGPU_ACPI_DOD_TYPE_INTERNAL)
+                Argument->DataLength >= sizeof(ULONG))
             {
-                Device->ChildAcpiUid = Argument->Argument & SOFTGPU_ACPI_DOD_ADR_MASK;
-                Device->ChildOutputTechnology = D3DKMDT_VOT_INTERNAL;
-                break;
+                ULONG Value = Argument->Argument;
+
+                if ((Value & SOFTGPU_ACPI_DOD_ID_SCHEME) != 0 &&
+                    (Value & SOFTGPU_ACPI_DOD_TYPE_MASK) == SOFTGPU_ACPI_DOD_TYPE_INTERNAL)
+                {
+                    Device->ChildAcpiUid = Value & SOFTGPU_ACPI_DOD_ADR_MASK;
+                    Device->ChildOutputTechnology = D3DKMDT_VOT_INTERNAL;
+                    break;
+                }
+                if (CandidateCount < RTL_NUMBER_OF(Candidates) &&
+                    (Value & SOFTGPU_ACPI_DOD_ADR_MASK) != 0)
+                {
+                    Candidates[CandidateCount++] = Value & SOFTGPU_ACPI_DOD_ADR_MASK;
+                }
             }
             Argument = ACPI_METHOD_NEXT_ARGUMENT(Argument);
         }
     }
 
-    if (Device->ChildOutputTechnology == D3DKMDT_VOT_INTERNAL && Device->EdidLength == 0)
-        SoftGpuQueryAcpiPanelEdid(Device, DxgkInterface, Output);
+    if (Device->ChildOutputTechnology != D3DKMDT_VOT_INTERNAL)
+    {
+        for (Index = 0; Index < CandidateCount; Index++)
+        {
+            if (SoftGpuAcpiChildHasBcl(DxgkInterface, Candidates[Index], Output))
+            {
+                Device->ChildAcpiUid = Candidates[Index];
+                Device->ChildOutputTechnology = D3DKMDT_VOT_INTERNAL;
+                break;
+            }
+        }
+    }
+
+    if (Device->ChildOutputTechnology != D3DKMDT_VOT_INTERNAL &&
+        SoftGpuAcpiChildHasBcl(DxgkInterface, 0, Output))
+    {
+        Device->ChildAcpiUid = 0;
+        Device->ChildOutputTechnology = D3DKMDT_VOT_INTERNAL;
+    }
+
+    if (Device->ChildOutputTechnology == D3DKMDT_VOT_INTERNAL)
+    {
+        DPRINT1("SOFTGPU: integrated ACPI panel detected (AcpiUid=0x%lx)\n", Device->ChildAcpiUid);
+        if (Device->EdidLength == 0)
+            SoftGpuQueryAcpiPanelEdid(Device, DxgkInterface, Output);
+    }
 
     ExFreePoolWithTag(Output, SOFTGPU_POOL_TAG);
 }
