@@ -1653,6 +1653,170 @@ static void copy_package_infs( HINF hinf, PCWSTR dir, unsigned int depth, struct
     }
 }
 
+static const WCHAR PowerSettingsKey[] = L"SYSTEM\\CurrentControlSet\\Control\\Power\\PowerSettings";
+static const WCHAR EventLogServicesKey[] = L"SYSTEM\\CurrentControlSet\\Services\\EventLog";
+static const WCHAR AddPowerSetting[] = L"AddPowerSetting";
+
+static BOOL
+normalize_guid_key(PCWSTR input, WCHAR output[37])
+{
+    SIZE_T len;
+
+    if (!input)
+        return FALSE;
+    if (input[0] == L'{')
+        input++;
+    len = wcslen(input);
+    if (len == 37 && input[36] == L'}')
+        len = 36;
+    if (len != 36)
+        return FALSE;
+    memcpy(output, input, 36 * sizeof(WCHAR));
+    output[36] = UNICODE_NULL;
+    CharLowerW(output);
+    return TRUE;
+}
+
+static BOOL
+power_setting_callback(HINF hinf, PCWSTR field, void *arg)
+{
+    INFCONTEXT ctx;
+    WCHAR subgroup_raw[64], setting_raw[64], subgroup[37], setting[37];
+    WCHAR name[256], desc[512], path[MAX_PATH], scheme_raw[64], scheme[37];
+    HKEY hsetting = NULL, hkey = NULL;
+    LONG rc;
+
+    UNREFERENCED_PARAMETER(arg);
+
+    if (!field || !field[0])
+        return TRUE;
+
+    if (!SetupFindFirstLineW(hinf, field, L"SubGroup", &ctx) ||
+        !SetupGetStringFieldW(&ctx, 1, subgroup_raw, ARRAY_SIZE(subgroup_raw), NULL) ||
+        !normalize_guid_key(subgroup_raw, subgroup))
+    {
+        return TRUE;
+    }
+
+    swprintf(path, ARRAY_SIZE(path), L"%s\\%s", PowerSettingsKey, subgroup);
+    rc = RegCreateKeyExW(HKEY_LOCAL_MACHINE, path, 0, NULL, REG_OPTION_NON_VOLATILE,
+                         KEY_WRITE, NULL, &hkey, NULL);
+    if (rc == ERROR_SUCCESS)
+    {
+        if (SetupGetStringFieldW(&ctx, 2, name, ARRAY_SIZE(name), NULL) && name[0])
+            RegSetValueExW(hkey, L"FriendlyName", 0, REG_SZ, (const BYTE *)name, (wcslen(name) + 1) * sizeof(WCHAR));
+        if (SetupGetStringFieldW(&ctx, 3, desc, ARRAY_SIZE(desc), NULL) && desc[0])
+            RegSetValueExW(hkey, L"Description", 0, REG_SZ, (const BYTE *)desc, (wcslen(desc) + 1) * sizeof(WCHAR));
+        RegCloseKey(hkey);
+        hkey = NULL;
+    }
+
+    if (!SetupFindFirstLineW(hinf, field, L"Setting", &ctx) ||
+        !SetupGetStringFieldW(&ctx, 1, setting_raw, ARRAY_SIZE(setting_raw), NULL) ||
+        !normalize_guid_key(setting_raw, setting))
+    {
+        return TRUE;
+    }
+
+    swprintf(path, ARRAY_SIZE(path), L"%s\\%s\\%s", PowerSettingsKey, subgroup, setting);
+    rc = RegCreateKeyExW(HKEY_LOCAL_MACHINE, path, 0, NULL, REG_OPTION_NON_VOLATILE,
+                         KEY_WRITE, NULL, &hsetting, NULL);
+    if (rc != ERROR_SUCCESS)
+        return TRUE;
+
+    if (SetupGetStringFieldW(&ctx, 2, name, ARRAY_SIZE(name), NULL) && name[0])
+        RegSetValueExW(hsetting, L"FriendlyName", 0, REG_SZ, (const BYTE *)name, (wcslen(name) + 1) * sizeof(WCHAR));
+    if (SetupGetStringFieldW(&ctx, 3, desc, ARRAY_SIZE(desc), NULL) && desc[0])
+        RegSetValueExW(hsetting, L"Description", 0, REG_SZ, (const BYTE *)desc, (wcslen(desc) + 1) * sizeof(WCHAR));
+
+    if (SetupFindFirstLineW(hinf, field, L"ValueRange", &ctx))
+    {
+        INT min_val = 0, max_val = 0, inc_val = 1;
+        DWORD dw;
+
+        if (SetupGetIntField(&ctx, 1, &min_val))
+        {
+            dw = (DWORD)min_val;
+            RegSetValueExW(hsetting, L"ValueMin", 0, REG_DWORD, (const BYTE *)&dw, sizeof(dw));
+        }
+        if (SetupGetIntField(&ctx, 2, &max_val))
+        {
+            dw = (DWORD)max_val;
+            RegSetValueExW(hsetting, L"ValueMax", 0, REG_DWORD, (const BYTE *)&dw, sizeof(dw));
+        }
+        if (SetupGetIntField(&ctx, 3, &inc_val))
+        {
+            dw = (DWORD)inc_val;
+            RegSetValueExW(hsetting, L"ValueIncrement", 0, REG_DWORD, (const BYTE *)&dw, sizeof(dw));
+        }
+        if (SetupGetStringFieldW(&ctx, 4, name, ARRAY_SIZE(name), NULL) && name[0])
+            RegSetValueExW(hsetting, L"ValueUnits", 0, REG_SZ, (const BYTE *)name, (wcslen(name) + 1) * sizeof(WCHAR));
+    }
+
+    if (SetupFindFirstLineW(hinf, field, L"Value", &ctx))
+    {
+        do
+        {
+            INT idx = 0, flags = 0, intval = 0;
+            WCHAR sub[32];
+
+            if (!SetupGetIntField(&ctx, 1, &idx))
+                continue;
+            swprintf(sub, ARRAY_SIZE(sub), L"PossibleSettings\\%lu", (DWORD)idx);
+            if (RegCreateKeyExW(hsetting, sub, 0, NULL, REG_OPTION_NON_VOLATILE,
+                                KEY_WRITE, NULL, &hkey, NULL) == ERROR_SUCCESS)
+            {
+                if (SetupGetStringFieldW(&ctx, 2, name, ARRAY_SIZE(name), NULL) && name[0])
+                    RegSetValueExW(hkey, L"FriendlyName", 0, REG_SZ, (const BYTE *)name, (wcslen(name) + 1) * sizeof(WCHAR));
+                if (SetupGetStringFieldW(&ctx, 3, desc, ARRAY_SIZE(desc), NULL) && desc[0])
+                    RegSetValueExW(hkey, L"Description", 0, REG_SZ, (const BYTE *)desc, (wcslen(desc) + 1) * sizeof(WCHAR));
+                if (SetupGetIntField(&ctx, 4, &flags) && (flags & FLG_ADDREG_TYPE_DWORD) &&
+                    SetupGetIntField(&ctx, 5, &intval))
+                {
+                    DWORD dw = (DWORD)intval;
+                    RegSetValueExW(hkey, L"SettingValue", 0, REG_DWORD, (const BYTE *)&dw, sizeof(dw));
+                }
+                else if (SetupGetStringFieldW(&ctx, 5, name, ARRAY_SIZE(name), NULL))
+                {
+                    RegSetValueExW(hkey, L"SettingValue", 0, REG_SZ, (const BYTE *)name, (wcslen(name) + 1) * sizeof(WCHAR));
+                }
+                RegCloseKey(hkey);
+                hkey = NULL;
+            }
+        } while (SetupFindNextMatchLineW(&ctx, L"Value", &ctx));
+    }
+
+    if (SetupFindFirstLineW(hinf, field, L"Default", &ctx))
+    {
+        do
+        {
+            INT ac_dc = 0, def_val = 0;
+            WCHAR sub[80];
+
+            if (!SetupGetStringFieldW(&ctx, 1, scheme_raw, ARRAY_SIZE(scheme_raw), NULL) ||
+                !normalize_guid_key(scheme_raw, scheme) ||
+                !SetupGetIntField(&ctx, 2, &ac_dc) ||
+                !SetupGetIntField(&ctx, 3, &def_val))
+            {
+                continue;
+            }
+            swprintf(sub, ARRAY_SIZE(sub), L"DefaultPowerSchemeValues\\%s", scheme);
+            if (RegCreateKeyExW(hsetting, sub, 0, NULL, REG_OPTION_NON_VOLATILE,
+                                KEY_WRITE, NULL, &hkey, NULL) == ERROR_SUCCESS)
+            {
+                DWORD dw = (DWORD)def_val;
+                RegSetValueExW(hkey, ac_dc ? L"DCSettingIndex" : L"ACSettingIndex", 0,
+                               REG_DWORD, (const BYTE *)&dw, sizeof(dw));
+                RegCloseKey(hkey);
+                hkey = NULL;
+            }
+        } while (SetupFindNextMatchLineW(&ctx, L"Default", &ctx));
+    }
+
+    RegCloseKey(hsetting);
+    return TRUE;
+}
+
 static BOOL copy_inf_callback( HINF hinf, PCWSTR field, void *arg )
 {
     struct copied_infs copied = { NULL, 0 };
@@ -2020,6 +2184,7 @@ BOOL WINAPI SetupInstallFromInfSectionW( HWND owner, HINF hinf, PCWSTR section, 
         info.delete = FALSE;
         if (!iterate_section_fields( hinf, section, AddReg, registry_callback, &info ))
             return FALSE;
+        iterate_section_fields( hinf, section, AddPowerSetting, power_setting_callback, NULL );
     }
     if (flags & SPINST_BITREG)
     {
@@ -2464,7 +2629,7 @@ static BOOL InstallOneService(
         SetLastError( ERROR_BAD_SERVICE_INSTALLSECT );
         goto cleanup;
     }
-    useTag = (ServiceType == SERVICE_BOOT_START || ServiceType == SERVICE_SYSTEM_START);
+    useTag = (StartType == SERVICE_BOOT_START || StartType == SERVICE_SYSTEM_START);
 
     hSCManager = OpenSCManagerW(NULL, SERVICES_ACTIVE_DATABASE, SC_MANAGER_CREATE_SERVICE);
     if (hSCManager == NULL)
@@ -2496,9 +2661,25 @@ static BOOL InstallOneService(
     hService = OpenServiceW(
         hSCManager,
         ServiceName,
-        DELETE | SERVICE_QUERY_CONFIG | SERVICE_CHANGE_CONFIG | WRITE_DAC | SERVICE_START);
+        DELETE | SERVICE_QUERY_CONFIG | SERVICE_CHANGE_CONFIG | WRITE_DAC |
+        SERVICE_START | SERVICE_STOP | SERVICE_QUERY_STATUS);
     if (hService == NULL && GetLastError() != ERROR_SERVICE_DOES_NOT_EXIST)
         goto cleanup;
+
+    if (hService && (ServiceFlags & SPSVCINST_STOPSERVICE))
+    {
+        SERVICE_STATUS ServiceStatus;
+        if (ControlService(hService, SERVICE_CONTROL_STOP, &ServiceStatus))
+        {
+            DWORD WaitTry;
+            for (WaitTry = 0; WaitTry < 50 && ServiceStatus.dwCurrentState == SERVICE_STOP_PENDING; WaitTry++)
+            {
+                Sleep(100);
+                if (!QueryServiceStatus(hService, &ServiceStatus))
+                    break;
+            }
+        }
+    }
 
     if (hService && (ServiceFlags & SPSVCINST_DELETEEVENTLOGENTRY))
     {
@@ -2574,7 +2755,35 @@ static BOOL InstallOneService(
             goto cleanup;
     }
 
-    /* FIXME: use Description and SPSVCINST_NOCLOBBER_DESCRIPTION */
+    if (Description && *Description)
+    {
+        BOOL WriteDescription = TRUE;
+
+        if (ServiceFlags & SPSVCINST_NOCLOBBER_DESCRIPTION)
+        {
+            DWORD Needed = 0;
+            if (!QueryServiceConfig2W(hService, SERVICE_CONFIG_DESCRIPTION, NULL, 0, &Needed) &&
+                GetLastError() == ERROR_INSUFFICIENT_BUFFER && Needed >= sizeof(SERVICE_DESCRIPTIONW))
+            {
+                LPSERVICE_DESCRIPTIONW Existing = MyMalloc(Needed);
+                if (Existing)
+                {
+                    if (QueryServiceConfig2W(hService, SERVICE_CONFIG_DESCRIPTION, (LPBYTE)Existing, Needed, &Needed) &&
+                        Existing->lpDescription && *Existing->lpDescription)
+                    {
+                        WriteDescription = FALSE;
+                    }
+                    MyFree(Existing);
+                }
+            }
+        }
+        if (WriteDescription)
+        {
+            SERVICE_DESCRIPTIONW Desc;
+            Desc.lpDescription = Description;
+            ChangeServiceConfig2W(hService, SERVICE_CONFIG_DESCRIPTION, &Desc);
+        }
+    }
 
     if (useTag)
     {
@@ -2745,7 +2954,7 @@ SetupInstallServicesFromInfSectionExW(
         SPSVCINST_TAGTOFRONT | SPSVCINST_DELETEEVENTLOGENTRY | SPSVCINST_NOCLOBBER_DISPLAYNAME |
         SPSVCINST_NOCLOBBER_STARTTYPE | SPSVCINST_NOCLOBBER_ERRORCONTROL |
         SPSVCINST_NOCLOBBER_LOADORDERGROUP | SPSVCINST_NOCLOBBER_DEPENDENCIES |
-        SPSVCINST_STOPSERVICE;
+        SPSVCINST_NOCLOBBER_DESCRIPTION | SPSVCINST_STOPSERVICE;
 
     TRACE("%p, %s, 0x%lx, %p, %p, %p, %p\n",
           InfHandle,
@@ -2800,25 +3009,6 @@ SetupInstallServicesFromInfSectionExW(
         needs_info.reserved2 = Reserved2;
         iterate_section_fields(InfHandle, SectionName, Needs, needs_callback, &needs_info);
 
-        if (Flags & SPSVCINST_STOPSERVICE)
-        {
-            FIXME("Stopping the device not implemented\n");
-            /* This may lead to require a reboot */
-            /* bNeedReboot = TRUE; */
-#if 0
-            SERVICE_STATUS ServiceStatus;
-            ret = ControlService(hService, SERVICE_CONTROL_STOP, &ServiceStatus);
-            if (!ret && GetLastError() != ERROR_SERVICE_NOT_ACTIVE)
-                goto done;
-            if (ServiceStatus.dwCurrentState != SERVICE_STOP_PENDING && ServiceStatus.dwCurrentState != SERVICE_STOPPED)
-            {
-                SetLastError(ERROR_INSTALL_SERVICE_FAILURE);
-                goto done;
-            }
-#endif
-            Flags &= ~SPSVCINST_STOPSERVICE;
-        }
-
         if (!(ret = SetupFindFirstLineW(InfHandle, SectionName, NULL, &ContextService)))
         {
             SetLastError(ERROR_SECTION_NOT_FOUND);
@@ -2855,6 +3045,34 @@ SetupInstallServicesFromInfSectionExW(
             ret = InstallOneService(list, InfHandle, ServiceSection, ServiceName, (ServiceFlags & ~SPSVCINST_ASSOCSERVICE) | Flags);
             if (!ret)
                 goto done;
+
+            {
+                LPWSTR EventLogSection = NULL, EventLogType = NULL, EventName = NULL;
+                if (GetStringField(&ContextService, 4, &EventLogSection) && EventLogSection && *EventLogSection)
+                {
+                    WCHAR EventPath[MAX_PATH];
+                    HKEY hEventKey = NULL;
+                    LPCWSTR LogType;
+                    LPCWSTR SourceName;
+
+                    GetStringField(&ContextService, 5, &EventLogType);
+                    GetStringField(&ContextService, 6, &EventName);
+                    LogType = (EventLogType && *EventLogType) ? EventLogType : L"System";
+                    SourceName = (EventName && *EventName) ? EventName : ServiceName;
+                    if (swprintf(EventPath, ARRAY_SIZE(EventPath), L"%s\\%s\\%s",
+                                 EventLogServicesKey, LogType, SourceName) > 0 &&
+                        RegCreateKeyExW(list ? list->HKLM : HKEY_LOCAL_MACHINE, EventPath, 0, NULL,
+                                        REG_OPTION_NON_VOLATILE, KEY_READ | KEY_WRITE, NULL, &hEventKey, NULL) == ERROR_SUCCESS)
+                    {
+                        SetupInstallFromInfSectionW(NULL, InfHandle, EventLogSection, SPINST_REGISTRY,
+                                                    hEventKey, NULL, 0, NULL, NULL, NULL, NULL);
+                        RegCloseKey(hEventKey);
+                    }
+                }
+                MyFree(EventLogSection);
+                MyFree(EventLogType);
+                MyFree(EventName);
+            }
 
             if (list && (ServiceFlags & SPSVCINST_ASSOCSERVICE))
             {
@@ -3243,9 +3461,10 @@ static BOOL copy_oem_inf(
 
             SETUPAPI_RecordPublishedDriverPackage(pFullFileName, SourceInfFileName);
 
-            if (CopyStyle & SP_COPY_OEMINF_CATALOG_ONLY)
+            if (HasSourcePath)
                 install_oem_inf_catalog(SourceInfFileName, pFileName);
-            else if ((CopyStyle & SP_COPY_DELETESOURCE) && !DeleteFileW(SourceInfFileName))
+            if (!(CopyStyle & SP_COPY_OEMINF_CATALOG_ONLY) &&
+                (CopyStyle & SP_COPY_DELETESOURCE) && !DeleteFileW(SourceInfFileName))
                 goto cleanup;
 
             ret = TRUE;
@@ -3320,11 +3539,10 @@ static BOOL copy_oem_inf(
             }
         }
 
-        if (CopyStyle & SP_COPY_OEMINF_CATALOG_ONLY)
-        {
+        if (HasSourcePath)
             install_oem_inf_catalog(SourceInfFileName, pFileName);
-        }
-        else if (CopyStyle & SP_COPY_DELETESOURCE)
+
+        if (!(CopyStyle & SP_COPY_OEMINF_CATALOG_ONLY) && (CopyStyle & SP_COPY_DELETESOURCE))
         {
             if (!DeleteFileW(SourceInfFileName))
             {

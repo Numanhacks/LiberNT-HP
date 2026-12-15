@@ -21,7 +21,6 @@ AddReg = DisplayClass.NT.AddReg
 [DisplayClass.NT.AddReg]
 HKR, , ,                0, %DisplayClassName%
 HKR, , Icon,            0, "-1"
-HKR, , Installer32,     0, "desk.cpl,DisplayClassInstaller"
 
 ;-------------------------------- STRINGS -------------------------------
 

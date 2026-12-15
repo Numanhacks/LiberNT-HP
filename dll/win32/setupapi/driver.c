@@ -2175,6 +2175,56 @@ SetupDiGetDriverInstallParamsW(
     return ret;
 }
 
+BOOL WINAPI
+SetupDiSetDriverInstallParamsW(
+    _In_ HDEVINFO DeviceInfoSet,
+    _In_opt_ PSP_DEVINFO_DATA DeviceInfoData,
+    _In_ PSP_DRVINFO_DATA_W DriverInfoData,
+    _In_ PSP_DRVINSTALL_PARAMS DriverInstallParams)
+{
+    BOOL ret = FALSE;
+
+    TRACE("%p %p %p %p\n", DeviceInfoSet, DeviceInfoData, DriverInfoData, DriverInstallParams);
+
+    if (!DeviceInfoSet || !DriverInfoData || !DriverInstallParams)
+        SetLastError(ERROR_INVALID_PARAMETER);
+    else if (DeviceInfoSet == (HDEVINFO)INVALID_HANDLE_VALUE)
+        SetLastError(ERROR_INVALID_HANDLE);
+    else if (((struct DeviceInfoSet *)DeviceInfoSet)->magic != SETUP_DEVICE_INFO_SET_MAGIC)
+        SetLastError(ERROR_INVALID_HANDLE);
+    else if (DeviceInfoData && DeviceInfoData->cbSize != sizeof(SP_DEVINFO_DATA))
+        SetLastError(ERROR_INVALID_USER_BUFFER);
+    else if (DriverInfoData->cbSize != sizeof(SP_DRVINFO_DATA_V1_W) && DriverInfoData->cbSize != sizeof(SP_DRVINFO_DATA_V2_W))
+        SetLastError(ERROR_INVALID_USER_BUFFER);
+    else if (DriverInstallParams->cbSize != sizeof(SP_DRVINSTALL_PARAMS))
+        SetLastError(ERROR_INVALID_USER_BUFFER);
+    else
+    {
+        SP_DEVINSTALL_PARAMS_W InstallParams;
+
+        InstallParams.cbSize = sizeof(SP_DEVINSTALL_PARAMS_W);
+        if (SetupDiGetDeviceInstallParamsW(DeviceInfoSet, DeviceInfoData, &InstallParams))
+        {
+            struct DriverInfoElement *driverInfo;
+            driverInfo = (struct DriverInfoElement *)DriverInfoData->Reserved;
+            if (driverInfo == NULL)
+                driverInfo = (struct DriverInfoElement *)InstallParams.ClassInstallReserved;
+            if (driverInfo == NULL)
+                SetLastError(ERROR_NO_DRIVER_SELECTED);
+            else
+            {
+                driverInfo->Params.Rank = DriverInstallParams->Rank;
+                driverInfo->Params.Flags = DriverInstallParams->Flags;
+                driverInfo->Params.PrivateData = DriverInstallParams->PrivateData;
+                ret = TRUE;
+            }
+        }
+    }
+
+    TRACE("Returning %d\n", ret);
+    return ret;
+}
+
 /***********************************************************************
  *		SetupDiSelectBestCompatDrv (SETUPAPI.@)
  */
@@ -3365,6 +3415,38 @@ SetupDiGetDriverInstallParamsA(
     DriverInfoW.DriverType = DriverInfoData->DriverType;
     DriverInfoW.Reserved = DriverInfoData->Reserved;
     return SetupDiGetDriverInstallParamsW(DeviceInfoSet, DeviceInfoData, (PSP_DRVINFO_DATA_W)&DriverInfoW, DriverInstallParams);
+}
+
+BOOL WINAPI
+SetupDiSetDriverInstallParamsA(
+    _In_ HDEVINFO DeviceInfoSet,
+    _In_opt_ PSP_DEVINFO_DATA DeviceInfoData,
+    _In_ PSP_DRVINFO_DATA_A DriverInfoData,
+    _In_ PSP_DRVINSTALL_PARAMS DriverInstallParams)
+{
+    SP_DRVINFO_DATA_V2_W DriverInfoW;
+
+    if (!DriverInfoData)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    if (DriverInfoData->cbSize != sizeof(SP_DRVINFO_DATA_V1_A) && DriverInfoData->cbSize != sizeof(SP_DRVINFO_DATA_V2_A))
+    {
+        SetLastError(ERROR_INVALID_USER_BUFFER);
+        return FALSE;
+    }
+    if (DriverInfoData->DriverType != SPDIT_CLASSDRIVER && DriverInfoData->DriverType != SPDIT_COMPATDRIVER)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+
+    ZeroMemory(&DriverInfoW, sizeof(DriverInfoW));
+    DriverInfoW.cbSize = sizeof(DriverInfoW);
+    DriverInfoW.DriverType = DriverInfoData->DriverType;
+    DriverInfoW.Reserved = DriverInfoData->Reserved;
+    return SetupDiSetDriverInstallParamsW(DeviceInfoSet, DeviceInfoData, (PSP_DRVINFO_DATA_W)&DriverInfoW, DriverInstallParams);
 }
 
 /***********************************************************************

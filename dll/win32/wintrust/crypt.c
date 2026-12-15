@@ -646,7 +646,7 @@ HCATINFO WINAPI CryptCATAdminAddCatalog(HCATADMIN catAdmin, PWSTR catalogFile,
           debugstr_w(selectBaseName), flags);
 
 #ifdef __REACTOS__
-    if (!ca || ca->magic != CATADMIN_MAGIC || !catalogFile || flags)
+    if (!ca || ca->magic != CATADMIN_MAGIC || !catalogFile || (flags & ~CRYPTCAT_ADDCATALOG_HARDLINK))
     {
         SetLastError(ERROR_INVALID_PARAMETER);
         return NULL;
@@ -790,7 +790,7 @@ static BOOL catadmin_calc_hash_from_filehandle(HCATADMIN catAdmin, HANDLE hFile,
     DWORD providerType = PROV_RSA_FULL;
     DWORD hashLength = 20;
 
-    if (!hFile || !pcbHash || dwFlags)
+    if (!hFile || !pcbHash || (dwFlags & ~0x00000001))
     {
         SetLastError(ERROR_INVALID_PARAMETER);
         return FALSE;

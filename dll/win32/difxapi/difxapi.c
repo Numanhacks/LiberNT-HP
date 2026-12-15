@@ -420,6 +420,7 @@ typedef struct _DIFX_ID_LIST
 {
     PWSTR Ids;
     SIZE_T Used;
+    SIZE_T Capacity;
     BOOL Overflow;
 } DIFX_ID_LIST, *PDIFX_ID_LIST;
 
@@ -455,10 +456,21 @@ DifxCollectModelIds(PDIFX_PACKAGE Package, PINFCONTEXT ModelLine, PVOID Context)
             continue;
 
         Length = (DWORD)wcslen(Id) + 1;
-        if (List->Used + Length + 1 > DIFX_ID_LIST_SIZE)
+        if (List->Used + Length + 1 > List->Capacity)
         {
-            List->Overflow = TRUE;
-            return FALSE;
+            SIZE_T NewCapacity = List->Capacity ? List->Capacity * 2 : DIFX_ID_LIST_SIZE;
+            PWSTR NewIds;
+
+            while (NewCapacity < List->Used + Length + 1)
+                NewCapacity *= 2;
+            NewIds = HeapReAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, List->Ids, NewCapacity * sizeof(WCHAR));
+            if (!NewIds)
+            {
+                List->Overflow = TRUE;
+                return FALSE;
+            }
+            List->Ids = NewIds;
+            List->Capacity = NewCapacity;
         }
 
         CopyMemory(List->Ids + List->Used, Id, Length * sizeof(WCHAR));
@@ -475,6 +487,7 @@ DifxGetModelIds(PDIFX_PACKAGE Package, PDIFX_ID_LIST List)
 {
     List->Ids = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, DIFX_ID_LIST_SIZE * sizeof(WCHAR));
     List->Used = 0;
+    List->Capacity = List->Ids ? DIFX_ID_LIST_SIZE : 0;
     List->Overflow = FALSE;
     if (!List->Ids)
         return ERROR_OUTOFMEMORY;
@@ -494,6 +507,8 @@ DifxFreeIdList(PDIFX_ID_LIST List)
 {
     HeapFree(GetProcessHeap(), 0, List->Ids);
     List->Ids = NULL;
+    List->Used = 0;
+    List->Capacity = 0;
 }
 
 typedef struct _DIFX_FILE_CHECK
@@ -502,10 +517,26 @@ typedef struct _DIFX_FILE_CHECK
 } DIFX_FILE_CHECK, *PDIFX_FILE_CHECK;
 
 static
+PCWSTR
+DifxSkipDotSlash(PCWSTR Path)
+{
+    while (Path[0] == L'\\' || Path[0] == L'/' ||
+           (Path[0] == L'.' && (Path[1] == L'\\' || Path[1] == L'/')))
+    {
+        if (Path[0] == L'.')
+            Path += 2;
+        else
+            Path++;
+    }
+    return Path;
+}
+
+static
 BOOL
 DifxSourceFileExists(PDIFX_PACKAGE Package, PCWSTR SourceName)
 {
-    WCHAR SubDirectory[MAX_PATH], TagFile[MAX_PATH], Path[MAX_PATH];
+    WCHAR DiskPath[MAX_PATH], SubDirectory[MAX_PATH], Relative[MAX_PATH], TagFile[MAX_PATH], Path[MAX_PATH];
+    PCWSTR CleanDisk, CleanSub;
     UINT SourceId;
     SIZE_T Length;
 
@@ -513,16 +544,35 @@ DifxSourceFileExists(PDIFX_PACKAGE Package, PCWSTR SourceName)
     if (!SetupGetSourceFileLocationW(Package->Inf, NULL, SourceName, &SourceId, SubDirectory, ARRAYSIZE(SubDirectory), NULL))
         return FALSE;
 
-    if (SUCCEEDED(StringCchPrintfW(Path, ARRAYSIZE(Path), L"%ls\\%ls%ls%ls", Package->Directory, SubDirectory,
-                                   SubDirectory[0] ? L"\\" : L"", SourceName)))
+    DiskPath[0] = UNICODE_NULL;
+    SetupGetSourceInfoW(Package->Inf, SourceId, SRCINFO_PATH, DiskPath, ARRAYSIZE(DiskPath), NULL);
+    CleanDisk = DifxSkipDotSlash(DiskPath);
+    CleanSub = DifxSkipDotSlash(SubDirectory);
+
+    if (CleanDisk[0] && CleanSub[0])
+    {
+        if (FAILED(StringCchPrintfW(Relative, ARRAYSIZE(Relative), L"%ls\\%ls", CleanDisk, CleanSub)))
+            return FALSE;
+    }
+    else
+    {
+        if (FAILED(StringCchCopyW(Relative, ARRAYSIZE(Relative), CleanDisk[0] ? CleanDisk : CleanSub)))
+            return FALSE;
+    }
+
+    if (SUCCEEDED(StringCchPrintfW(Path, ARRAYSIZE(Path), L"%ls\\%ls%ls%ls", Package->Directory, Relative,
+                                   Relative[0] ? L"\\" : L"", SourceName)))
     {
         if (GetFileAttributesW(Path) != INVALID_FILE_ATTRIBUTES)
             return TRUE;
 
         Length = wcslen(Path);
-        Path[Length - 1] = L'_';
-        if (GetFileAttributesW(Path) != INVALID_FILE_ATTRIBUTES)
-            return TRUE;
+        if (Length > 0)
+        {
+            Path[Length - 1] = L'_';
+            if (GetFileAttributesW(Path) != INVALID_FILE_ATTRIBUTES)
+                return TRUE;
+        }
     }
 
     if (!SetupGetSourceInfoW(Package->Inf, SourceId, SRCINFO_TAGFILE, TagFile, ARRAYSIZE(TagFile), NULL) || !TagFile[0])
@@ -532,8 +582,8 @@ DifxSourceFileExists(PDIFX_PACKAGE Package, PCWSTR SourceName)
     if (Length < 4 || _wcsicmp(TagFile + Length - 4, L".cab"))
         return FALSE;
 
-    return SUCCEEDED(StringCchPrintfW(Path, ARRAYSIZE(Path), L"%ls\\%ls%ls%ls", Package->Directory, SubDirectory,
-                                      SubDirectory[0] ? L"\\" : L"", TagFile)) &&
+    return SUCCEEDED(StringCchPrintfW(Path, ARRAYSIZE(Path), L"%ls\\%ls%ls%ls", Package->Directory, CleanDisk,
+                                      CleanDisk[0] ? L"\\" : L"", TagFile)) &&
            GetFileAttributesW(Path) != INVALID_FILE_ATTRIBUTES;
 }
 

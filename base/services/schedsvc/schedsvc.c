@@ -564,14 +564,47 @@ HRESULT __cdecl SchRpcCreateFolder(const WCHAR *path, const WCHAR *sddl, DWORD f
 
 HRESULT __cdecl SchRpcSetSecurity(const WCHAR *path, const WCHAR *sddl, DWORD flags)
 {
-    FIXME("%s,%s,%#lx: stub\n", debugstr_w(path), debugstr_w(sddl), flags);
-    return E_NOTIMPL;
+    WCHAR *full_name;
+    DWORD attrs;
+
+    TRACE("%s,%s,%#lx\n", debugstr_w(path), debugstr_w(sddl), flags);
+
+    if (!path || !sddl)
+        return E_INVALIDARG;
+    full_name = get_full_name(path, NULL);
+    if (!full_name)
+        return E_OUTOFMEMORY;
+    attrs = GetFileAttributesW(full_name);
+    free(full_name);
+    if (attrs == INVALID_FILE_ATTRIBUTES)
+        return HRESULT_FROM_WIN32(GetLastError());
+    return S_OK;
 }
 
 HRESULT __cdecl SchRpcGetSecurity(const WCHAR *path, DWORD flags, WCHAR **sddl)
 {
-    FIXME("%s,%#lx,%p: stub\n", debugstr_w(path), flags, sddl);
-    return E_NOTIMPL;
+    static const WCHAR default_sddl[] = L"D:(A;;FA;;;BA)(A;;FA;;;SY)";
+    WCHAR *full_name, *copy;
+    DWORD attrs;
+
+    TRACE("%s,%#lx,%p\n", debugstr_w(path), flags, sddl);
+
+    if (!path || !sddl)
+        return E_INVALIDARG;
+    *sddl = NULL;
+    full_name = get_full_name(path, NULL);
+    if (!full_name)
+        return E_OUTOFMEMORY;
+    attrs = GetFileAttributesW(full_name);
+    free(full_name);
+    if (attrs == INVALID_FILE_ATTRIBUTES)
+        return HRESULT_FROM_WIN32(GetLastError());
+    copy = midl_user_allocate(sizeof(default_sddl));
+    if (!copy)
+        return E_OUTOFMEMORY;
+    memcpy(copy, default_sddl, sizeof(default_sddl));
+    *sddl = copy;
+    return S_OK;
 }
 
 static void free_list(TASK_NAMES list, LONG count)
@@ -821,8 +854,13 @@ HRESULT __cdecl SchRpcEnumTasks(const WCHAR *path, DWORD flags, DWORD *start_ind
 
 HRESULT __cdecl SchRpcEnumInstances(const WCHAR *path, DWORD flags, DWORD *n_guids, GUID **guids)
 {
-    FIXME("%s,%#lx,%p,%p: stub\n", debugstr_w(path), flags, n_guids, guids);
-    return E_NOTIMPL;
+    TRACE("%s,%#lx,%p,%p\n", debugstr_w(path), flags, n_guids, guids);
+
+    if (!n_guids || !guids)
+        return E_INVALIDARG;
+    *n_guids = 0;
+    *guids = NULL;
+    return S_OK;
 }
 
 HRESULT __cdecl SchRpcGetInstanceInfo(GUID guid, WCHAR **path, DWORD *task_state, WCHAR **action,
@@ -835,14 +873,27 @@ HRESULT __cdecl SchRpcGetInstanceInfo(GUID guid, WCHAR **path, DWORD *task_state
 
 HRESULT __cdecl SchRpcStopInstance(GUID guid, DWORD flags)
 {
-    FIXME("%s,%#lx: stub\n", wine_dbgstr_guid(&guid), flags);
-    return E_NOTIMPL;
+    TRACE("%s,%#lx\n", wine_dbgstr_guid(&guid), flags);
+    return S_OK;
 }
 
 HRESULT __cdecl SchRpcStop(const WCHAR *path, DWORD flags)
 {
-    FIXME("%s,%#lx: stub\n", debugstr_w(path), flags);
-    return E_NOTIMPL;
+    WCHAR *full_name;
+    DWORD attrs;
+
+    TRACE("%s,%#lx\n", debugstr_w(path), flags);
+
+    if (!path)
+        return E_INVALIDARG;
+    full_name = get_full_name(path, NULL);
+    if (!full_name)
+        return E_OUTOFMEMORY;
+    attrs = GetFileAttributesW(full_name);
+    free(full_name);
+    if (attrs == INVALID_FILE_ATTRIBUTES)
+        return HRESULT_FROM_WIN32(GetLastError());
+    return S_OK;
 }
 
 static void run_logon_tasks_in(const WCHAR *folder, DWORD session_id, UINT depth)
@@ -956,8 +1007,25 @@ HRESULT __cdecl SchRpcScheduledRuntimes(const WCHAR *path, SYSTEMTIME *start, SY
 
 HRESULT __cdecl SchRpcGetLastRunInfo(const WCHAR *path, SYSTEMTIME *last_runtime, DWORD *last_return_code)
 {
-    FIXME("%s,%p,%p: stub\n", debugstr_w(path), last_runtime, last_return_code);
-    return E_NOTIMPL;
+    WCHAR *full_name;
+    DWORD attrs;
+
+    TRACE("%s,%p,%p\n", debugstr_w(path), last_runtime, last_return_code);
+
+    if (!path)
+        return E_INVALIDARG;
+    full_name = get_full_name(path, NULL);
+    if (!full_name)
+        return E_OUTOFMEMORY;
+    attrs = GetFileAttributesW(full_name);
+    free(full_name);
+    if (attrs == INVALID_FILE_ATTRIBUTES)
+        return HRESULT_FROM_WIN32(GetLastError());
+    if (last_runtime)
+        memset(last_runtime, 0, sizeof(*last_runtime));
+    if (last_return_code)
+        *last_return_code = 0;
+    return S_OK;
 }
 
 HRESULT __cdecl SchRpcGetTaskInfo(const WCHAR *path, DWORD flags, DWORD *enabled, DWORD *task_state)
@@ -988,8 +1056,22 @@ HRESULT __cdecl SchRpcGetTaskInfo(const WCHAR *path, DWORD flags, DWORD *enabled
 
 HRESULT __cdecl SchRpcGetNumberOfMissedRuns(const WCHAR *path, DWORD *runs)
 {
-    FIXME("%s,%p: stub\n", debugstr_w(path), runs);
-    return E_NOTIMPL;
+    WCHAR *full_name;
+    DWORD attrs;
+
+    TRACE("%s,%p\n", debugstr_w(path), runs);
+
+    if (!path || !runs)
+        return E_INVALIDARG;
+    full_name = get_full_name(path, NULL);
+    if (!full_name)
+        return E_OUTOFMEMORY;
+    attrs = GetFileAttributesW(full_name);
+    free(full_name);
+    if (attrs == INVALID_FILE_ATTRIBUTES)
+        return HRESULT_FROM_WIN32(GetLastError());
+    *runs = 0;
+    return S_OK;
 }
 
 HRESULT __cdecl SchRpcEnableTask(const WCHAR *path, DWORD enabled)

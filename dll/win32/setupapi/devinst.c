@@ -20,6 +20,7 @@
  */
 
 #include "setupapi_private.h"
+#include <devguid.h>
 
 #include <pseh/pseh2.h>
 #include <devpkey.h>
@@ -7966,6 +7967,36 @@ SetupDiInstallDevice(
         DeviceInfoSet, DeviceInfoData);
     if (!Result)
         goto cleanup;
+    if (IsEqualIID(&ClassGuid, &GUID_DEVCLASS_DISPLAY) &&
+        !(InstallParams.FlagsEx & DI_FLAGSEX_NO_DRVREG_MODIFY))
+    {
+        INFCONTEXT SoftContext;
+        strcpyW(pSectionName, L".SoftwareSettings");
+        if (SetupFindFirstLineW(SelectedDriver->InfFileDetails->hInf, SectionName, NULL, &SoftContext))
+        {
+            HKEY hSettingsKey = NULL;
+            if (RegCreateKeyExW(hKey, L"Settings", 0, NULL, REG_OPTION_NON_VOLATILE,
+                                KEY_READ | KEY_WRITE, NULL, &hSettingsKey, NULL) == ERROR_SUCCESS)
+            {
+                Result = SETUPAPI_InstallFromInfSectionWithIncludes(
+                    InstallParams.hwndParent,
+                    SelectedDriver->InfFileDetails->hInf,
+                    SectionName,
+                    SPINST_REGISTRY,
+                    hSettingsKey,
+                    NULL,
+                    0,
+                    NULL,
+                    NULL,
+                    DeviceInfoSet,
+                    DeviceInfoData);
+                RegCloseKey(hSettingsKey);
+                if (!Result)
+                    goto cleanup;
+            }
+        }
+        *pSectionName = UNICODE_NULL;
+    }
     if (QueueContext.Delayed)
     {
         RebootRequired = TRUE;

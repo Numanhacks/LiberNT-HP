@@ -533,26 +533,83 @@ static const struct column col_physicalmemoryarray[] =
 };
 static const struct column col_pnpentity[] =
 {
-    { L"Caption",              CIM_STRING|COL_FLAG_DYNAMIC },
-    { L"ClassGuid",            CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Caption",                CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"ClassGuid",              CIM_STRING|COL_FLAG_DYNAMIC },
 #ifdef __REACTOS__
-    { L"DeviceID",             CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"CompatibleID",           CIM_STRING|CIM_FLAG_ARRAY|COL_FLAG_DYNAMIC },
+    { L"ConfigManagerErrorCode", CIM_UINT32 },
+    { L"DeviceID",               CIM_STRING|COL_FLAG_DYNAMIC },
 #else
-    { L"DeviceId",             CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"DeviceId",               CIM_STRING|COL_FLAG_DYNAMIC },
 #endif
 #ifdef __REACTOS__
-    { L"Description",          CIM_STRING|COL_FLAG_DYNAMIC },
-    { L"Manufacturer",         CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Description",            CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"HardwareID",             CIM_STRING|CIM_FLAG_ARRAY|COL_FLAG_DYNAMIC },
+    { L"Manufacturer",           CIM_STRING|COL_FLAG_DYNAMIC },
 #else
-    { L"Manufacturer",         CIM_STRING },
+    { L"Manufacturer",           CIM_STRING },
 #endif
-    { L"Name",                 CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Name",                   CIM_STRING|COL_FLAG_DYNAMIC },
 #ifdef __REACTOS__
-    { L"PNPClass",             CIM_STRING|COL_FLAG_DYNAMIC },
-    { L"PNPDeviceID",          CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"PNPClass",               CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"PNPDeviceID",            CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Present",                CIM_BOOLEAN },
 #endif
-    { L"Service",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Service",                CIM_STRING|COL_FLAG_DYNAMIC },
+#ifdef __REACTOS__
+    { L"Status",                 CIM_STRING },
+#endif
 };
+#ifdef __REACTOS__
+static const struct column col_pnpsigneddriver[] =
+{
+    { L"ClassGuid",          CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"CompatID",           CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Description",        CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"DeviceClass",        CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"DeviceID",           CIM_STRING|COL_FLAG_DYNAMIC|COL_FLAG_KEY },
+    { L"DeviceName",         CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"DriverDate",         CIM_DATETIME|COL_FLAG_DYNAMIC },
+    { L"DriverProviderName", CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"DriverVersion",      CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"FriendlyName",       CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"HardWareID",         CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"InfName",            CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"IsSigned",           CIM_BOOLEAN },
+    { L"Manufacturer",       CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Signer",             CIM_STRING|COL_FLAG_DYNAMIC },
+};
+static const struct column col_displayconfig[] =
+{
+    { L"BitsPerPel",           CIM_UINT32 },
+    { L"Caption",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Description",          CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"DeviceName",           CIM_STRING|COL_FLAG_DYNAMIC|COL_FLAG_KEY },
+    { L"DisplayFrequency",     CIM_UINT32 },
+    { L"DriverVersion",        CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"PelsHeight",           CIM_UINT32 },
+    { L"PelsWidth",            CIM_UINT32 },
+    { L"SettingID",            CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"SpecificationVersion", CIM_UINT32 },
+};
+static const struct column col_systemdriver[] =
+{
+    { L"AcceptPause",     CIM_BOOLEAN },
+    { L"AcceptStop",      CIM_BOOLEAN },
+    { L"Caption",         CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Description",     CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"DesktopInteract", CIM_BOOLEAN },
+    { L"DisplayName",     CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Name",            CIM_STRING|COL_FLAG_DYNAMIC|COL_FLAG_KEY },
+    { L"PathName",        CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"ServiceType",     CIM_STRING },
+    { L"Started",         CIM_BOOLEAN },
+    { L"StartMode",       CIM_STRING },
+    { L"State",           CIM_STRING },
+    { L"Status",          CIM_STRING },
+    { L"SystemName",      CIM_STRING|COL_FLAG_DYNAMIC },
+};
+#endif
 static const struct column col_printer[] =
 {
     { L"Attributes",           CIM_UINT32 },
@@ -932,7 +989,7 @@ static const struct column col_useraccount[] =
 static const struct column col_videocontroller[] =
 {
     { L"AcceleratorCapabilities",     CIM_UINT16|CIM_FLAG_ARRAY },
-    { L"AdapterCompatibility",        CIM_STRING },
+    { L"AdapterCompatibility",        CIM_STRING|COL_FLAG_DYNAMIC },
     { L"AdapterDACType",              CIM_STRING|COL_FLAG_DYNAMIC },
     { L"AdapterRAM",                  CIM_UINT32 },
     { L"Availability",                CIM_UINT16 },
@@ -960,9 +1017,9 @@ static const struct column col_videocontroller[] =
     { L"ErrorDescription",            CIM_STRING },
     { L"ICMIntent",                   CIM_UINT32 },
     { L"ICMMethod",                   CIM_UINT32 },
-    { L"InfFilename",                 CIM_STRING },
-    { L"InfSection",                  CIM_STRING },
-    { L"InstalledDisplayDrivers",     CIM_STRING },
+    { L"InfFilename",                 CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"InfSection",                  CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"InstalledDisplayDrivers",     CIM_STRING|COL_FLAG_DYNAMIC },
     { L"LastErrorCode",               CIM_UINT32 },
     { L"MaxMemorySupported",          CIM_UINT32 },
     { L"MaxNumberControlled",         CIM_UINT32 },
@@ -981,7 +1038,7 @@ static const struct column col_videocontroller[] =
     { L"Status",                      CIM_STRING },
     { L"StatusInfo",                  CIM_UINT16 },
     { L"SystemCreationClassName",     CIM_STRING },
-    { L"SystemName",                  CIM_STRING },
+    { L"SystemName",                  CIM_STRING|COL_FLAG_DYNAMIC },
     { L"SystemPaletteEntries",        CIM_UINT32 },
     { L"TimeOfLastReset",             CIM_DATETIME },
     { L"VideoArchitecture",           CIM_UINT16 },
@@ -1458,20 +1515,79 @@ struct record_physicalmemoryarray
 };
 struct record_pnpentity
 {
-    const WCHAR *caption;
-    const WCHAR *class_guid;
-    const WCHAR *device_id;
+    const WCHAR        *caption;
+    const WCHAR        *class_guid;
 #ifdef __REACTOS__
-    const WCHAR *description;
+    const struct array *compatible_id;
+    UINT32              config_errorcode;
 #endif
-    const WCHAR *manufacturer;
-    const WCHAR *name;
+    const WCHAR        *device_id;
 #ifdef __REACTOS__
-    const WCHAR *pnp_class;
-    const WCHAR *pnp_device_id;
+    const WCHAR        *description;
+    const struct array *hardware_id;
 #endif
-    const WCHAR *service;
+    const WCHAR        *manufacturer;
+    const WCHAR        *name;
+#ifdef __REACTOS__
+    const WCHAR        *pnp_class;
+    const WCHAR        *pnp_device_id;
+    int                 present;
+#endif
+    const WCHAR        *service;
+#ifdef __REACTOS__
+    const WCHAR        *status;
+#endif
 };
+#ifdef __REACTOS__
+struct record_pnpsigneddriver
+{
+    const WCHAR *class_guid;
+    const WCHAR *compat_id;
+    const WCHAR *description;
+    const WCHAR *device_class;
+    const WCHAR *device_id;
+    const WCHAR *device_name;
+    const WCHAR *driver_date;
+    const WCHAR *driver_provider_name;
+    const WCHAR *driver_version;
+    const WCHAR *friendly_name;
+    const WCHAR *hardware_id;
+    const WCHAR *inf_name;
+    int          is_signed;
+    const WCHAR *manufacturer;
+    const WCHAR *signer;
+};
+struct record_displayconfig
+{
+    UINT32       bits_per_pel;
+    const WCHAR *caption;
+    const WCHAR *description;
+    const WCHAR *device_name;
+    UINT32       display_frequency;
+    const WCHAR *driver_version;
+    UINT32       pels_height;
+    UINT32       pels_width;
+    const WCHAR *setting_id;
+    UINT32       spec_version;
+};
+struct record_systemdriver
+{
+    int          accept_pause;
+    int          accept_stop;
+    const WCHAR *caption;
+    const WCHAR *description;
+    int          desktop_interact;
+    const WCHAR *displayname;
+    const WCHAR *name;
+    const WCHAR *pathname;
+    const WCHAR *servicetype;
+    int          started;
+    const WCHAR *startmode;
+    const WCHAR *state;
+    const WCHAR *status;
+    const WCHAR *systemname;
+};
+#endif
 struct record_printer
 {
     UINT32       attributes;
@@ -6091,6 +6207,89 @@ static WCHAR *build_pnp_device_id( const WCHAR *class, const WCHAR *product, con
     return ret;
 }
 
+static struct array *get_reg_multisz_array( HKEY key, const WCHAR *value )
+{
+    DWORD size = 0, type = 0, count = 0, i;
+    WCHAR *buf, *p, **items;
+    struct array *arr = NULL;
+
+    if (RegQueryValueExW( key, value, NULL, &type, NULL, &size ) ||
+        (type != REG_MULTI_SZ && type != REG_SZ) || !size)
+        return NULL;
+    if (!(buf = calloc( 1, size + 2 * sizeof(WCHAR) ))) return NULL;
+    if (RegQueryValueExW( key, value, NULL, &type, (BYTE *)buf, &size ))
+    {
+        free( buf );
+        return NULL;
+    }
+    for (p = buf; *p; p += wcslen( p ) + 1)
+    {
+        count++;
+        if (type == REG_SZ) break;
+    }
+    if (!count || !(arr = malloc( sizeof(*arr) )))
+    {
+        free( buf );
+        return NULL;
+    }
+    if (!(items = calloc( count, sizeof(*items) )))
+    {
+        free( arr );
+        free( buf );
+        return NULL;
+    }
+    arr->count = count;
+    arr->elem_size = sizeof(*items);
+    arr->ptr = items;
+    for (i = 0, p = buf; i < count; i++, p += wcslen( p ) + 1)
+    {
+        if (!(items[i] = wcsdup( p )))
+        {
+            destroy_array( arr, CIM_STRING );
+            arr = NULL;
+            break;
+        }
+    }
+    free( buf );
+    return arr;
+}
+
+static WCHAR *get_reg_multisz_csv( HKEY key, const WCHAR *value )
+{
+    DWORD size = 0, type = 0;
+    WCHAR *buf, *p, *ret;
+    SIZE_T total = 0;
+
+    if (RegQueryValueExW( key, value, NULL, &type, NULL, &size ) ||
+        (type != REG_MULTI_SZ && type != REG_SZ) || !size)
+        return NULL;
+    if (!(buf = calloc( 1, size + 2 * sizeof(WCHAR) ))) return NULL;
+    if (RegQueryValueExW( key, value, NULL, &type, (BYTE *)buf, &size ))
+    {
+        free( buf );
+        return NULL;
+    }
+    for (p = buf; *p; p += wcslen( p ) + 1)
+    {
+        total += wcslen( p ) + 1;
+        if (type == REG_SZ) break;
+    }
+    if (!total || !(ret = malloc( (total + 1) * sizeof(WCHAR) )))
+    {
+        free( buf );
+        return NULL;
+    }
+    ret[0] = 0;
+    for (p = buf; *p; p += wcslen( p ) + 1)
+    {
+        if (ret[0]) wcscat( ret, L"," );
+        wcscat( ret, p );
+        if (type == REG_SZ) break;
+    }
+    free( buf );
+    return ret;
+}
+
 static struct record_pnpentity *get_pnp_entities( UINT *count )
 {
     WCHAR class[MAX_PATH], product[MAX_PATH], instance[MAX_PATH];
@@ -6119,15 +6318,36 @@ static struct record_pnpentity *get_pnp_entities( UINT *count )
                     {
                         if (!RegOpenKeyExW( key_product, instance, 0, KEY_READ, &key_instance ))
                         {
+                            WCHAR *val;
 #ifdef __REACTOS__
+                            DEVINST devinst = 0;
+                            ULONG dev_status = 0, problem = 0;
+
                             if (!(ret[i].caption = get_reg_value( key_instance, L"FriendlyName" )))
                                 ret[i].caption = get_reg_value( key_instance, L"DeviceDesc" );
 #else
                             ret[i].caption = get_reg_value( key_instance, L"DeviceDesc" );
 #endif
-                            ret[i].class_guid = wcslwr( get_reg_value( key_instance, L"ClassGUID" ) );
-                            ret[i].device_id = wcsupr( build_pnp_device_id( class, product, instance ) );
+                            val = get_reg_value( key_instance, L"ClassGUID" );
+                            ret[i].class_guid = val ? wcslwr( val ) : NULL;
+                            val = build_pnp_device_id( class, product, instance );
+                            ret[i].device_id = val ? wcsupr( val ) : NULL;
 #ifdef __REACTOS__
+                            ret[i].compatible_id = get_reg_multisz_array( key_instance, L"CompatibleIDs" );
+                            ret[i].hardware_id = get_reg_multisz_array( key_instance, L"HardwareID" );
+                            ret[i].config_errorcode = 0;
+                            ret[i].present = 0;
+                            ret[i].status = L"OK";
+                            if (ret[i].device_id &&
+                                CM_Locate_DevNodeW( &devinst, (DEVINSTID_W)ret[i].device_id, CM_LOCATE_DEVNODE_NORMAL ) == CR_SUCCESS)
+                            {
+                                ret[i].present = -1;
+                                if (CM_Get_DevNode_Status( &dev_status, &problem, devinst, 0 ) == CR_SUCCESS)
+                                {
+                                    ret[i].config_errorcode = problem;
+                                    if (problem) ret[i].status = L"Error";
+                                }
+                            }
                             ret[i].description = get_reg_value( key_instance, L"DeviceDesc" );
                             ret[i].manufacturer = get_reg_value( key_instance, L"Mfg" );
                             ret[i].name = ret[i].caption ? wcsdup( ret[i].caption ) : NULL;
@@ -6151,6 +6371,8 @@ static struct record_pnpentity *get_pnp_entities( UINT *count )
                                         free( (void *)ret[i].class_guid );
                                         free( (void *)ret[i].device_id );
 #ifdef __REACTOS__
+                                        destroy_array( (struct array *)ret[i].compatible_id, CIM_STRING );
+                                        destroy_array( (struct array *)ret[i].hardware_id, CIM_STRING );
                                         free( (void *)ret[i].description );
                                         free( (void *)ret[i].manufacturer );
                                         free( (void *)ret[i].pnp_class );
@@ -6200,19 +6422,28 @@ static enum fill_status fill_pnpentity( struct table *table, const struct expr *
     for (i = 0; i < count; i++)
     {
         rec = (struct record_pnpentity *)(table->data + offset);
-        rec->caption      = entities[i].caption;
-        rec->class_guid   = entities[i].class_guid;
-        rec->device_id    = entities[i].device_id;
+        rec->caption          = entities[i].caption;
+        rec->class_guid       = entities[i].class_guid;
 #ifdef __REACTOS__
-        rec->description  = entities[i].description;
+        rec->compatible_id    = entities[i].compatible_id;
+        rec->config_errorcode = entities[i].config_errorcode;
 #endif
-        rec->manufacturer = entities[i].manufacturer;
-        rec->name         = entities[i].name;
+        rec->device_id        = entities[i].device_id;
 #ifdef __REACTOS__
-        rec->pnp_class     = entities[i].pnp_class;
-        rec->pnp_device_id = entities[i].pnp_device_id;
+        rec->description      = entities[i].description;
+        rec->hardware_id      = entities[i].hardware_id;
 #endif
-        rec->service      = entities[i].service;
+        rec->manufacturer     = entities[i].manufacturer;
+        rec->name             = entities[i].name;
+#ifdef __REACTOS__
+        rec->pnp_class        = entities[i].pnp_class;
+        rec->pnp_device_id    = entities[i].pnp_device_id;
+        rec->present          = entities[i].present;
+#endif
+        rec->service          = entities[i].service;
+#ifdef __REACTOS__
+        rec->status           = entities[i].status;
+#endif
         if (!match_row( table, row, cond, &status ))
         {
             free_row_values( table, row );
@@ -6862,8 +7093,15 @@ static WCHAR *get_osversion( OSVERSIONINFOEXW *ver )
 
 static DWORD get_operatingsystemsku(void)
 {
+    RTL_OSVERSIONINFOEXW ver;
     DWORD ret = PRODUCT_UNDEFINED;
-    GetProductInfo( 6, 0, 0, 0, &ret );
+
+    memset( &ver, 0, sizeof(ver) );
+    ver.dwOSVersionInfoSize = sizeof(ver);
+    if (RtlGetVersion( &ver ) == STATUS_SUCCESS)
+        GetProductInfo( ver.dwMajorVersion, ver.dwMinorVersion, ver.wServicePackMajor, ver.wServicePackMinor, &ret );
+    else
+        GetProductInfo( 10, 0, 0, 0, &ret );
     return ret;
 }
 
@@ -7309,12 +7547,17 @@ static DWORD get_reg_value_dword( HKEY key, const WCHAR *value )
 
 struct display_adapter
 {
+    WCHAR *adapter_compatibility;
     WCHAR *driver_date;
     WCHAR *driver_desc;
     WCHAR *driver_version;
+    WCHAR *inf_filename;
+    WCHAR *inf_section;
+    WCHAR *installed_drivers;
     WCHAR *pnpdevice_id;
     WCHAR *dac_type;
     DWORD  memory_size;
+    DWORD  config_errorcode;
 };
 
 static WCHAR *get_string_devprop( HDEVINFO set, SP_DEVINFO_DATA *dev_info, const DEVPROPKEY *key )
@@ -7335,6 +7578,25 @@ static WCHAR *get_string_devprop( HDEVINFO set, SP_DEVINFO_DATA *dev_info, const
     return str;
 }
 
+static WCHAR *get_devreg_string( HDEVINFO set, SP_DEVINFO_DATA *dev_info, DWORD prop )
+{
+    DWORD type = 0, size = 0;
+    WCHAR *str;
+
+    if (SetupDiGetDeviceRegistryPropertyW( set, dev_info, prop, &type, NULL, 0, &size ) ||
+        GetLastError() != ERROR_INSUFFICIENT_BUFFER || !size)
+        return NULL;
+    if (type != REG_SZ && type != REG_MULTI_SZ)
+        return NULL;
+    if (!(str = calloc( 1, size + sizeof(WCHAR) ))) return NULL;
+    if (!SetupDiGetDeviceRegistryPropertyW( set, dev_info, prop, &type, (BYTE *)str, size, NULL ))
+    {
+        free( str );
+        return NULL;
+    }
+    return str;
+}
+
 static struct display_adapter *get_display_adapters( UINT *count )
 {
     static const WCHAR *class_prefix = L"System\\CurrentControlSet\\Control\\Class\\";
@@ -7343,7 +7605,7 @@ static struct display_adapter *get_display_adapters( UINT *count )
     HDEVINFO devs;
     SP_DEVINFO_DATA dev_info = { .cbSize = sizeof(SP_DEVINFO_DATA) };
 
-    if (!(ret = malloc( nb_allocated * sizeof(*ret) ))) return NULL;
+    if (!(ret = calloc( nb_allocated, sizeof(*ret) ))) return NULL;
 
 #ifdef __REACTOS__
     if ((devs = SetupDiGetClassDevsW( &GUID_DEVCLASS_DISPLAY, NULL, NULL, DIGCF_PRESENT )) == INVALID_HANDLE_VALUE)
@@ -7360,8 +7622,9 @@ static struct display_adapter *get_display_adapters( UINT *count )
         WCHAR *driver, *instance_id;
         UINT key_len;
         WCHAR *key_path;
-        HKEY key_instance;
+        HKEY key_instance = NULL;
         DWORD size;
+        ULONG dev_status = 0, problem = 0;
 
         SetupDiGetDeviceInstanceIdW( devs, &dev_info, NULL, 0, &size );
         if (GetLastError() != ERROR_INSUFFICIENT_BUFFER) continue;
@@ -7371,38 +7634,50 @@ static struct display_adapter *get_display_adapters( UINT *count )
             free( instance_id );
             continue;
         }
-        if (!(driver = get_string_devprop( devs, &dev_info, &DEVPKEY_Device_Driver )))
-        {
-            free( instance_id );
-            continue;
-        }
 
-        key_len = wcslen( class_prefix ) + wcslen( driver ) + 1;
-        if (!(key_path = calloc( sizeof(WCHAR), key_len )))
-        {
-            free( driver );
-            free( instance_id );
-            continue;
-        }
-
-        swprintf( key_path, key_len, L"%s%s", class_prefix, driver );
-        free( driver );
-
-        if (RegOpenKeyExW( HKEY_LOCAL_MACHINE, key_path, 0, KEY_QUERY_VALUE, &key_instance ))
-        {
-            free( instance_id );
-            free( key_path );
-            continue;
-        }
-
-        free( key_path );
-
-        ret[i].driver_date = get_reg_value( key_instance, L"DriverDate" );
-        ret[i].driver_desc = get_reg_value( key_instance, L"DriverDesc" );
-        ret[i].driver_version = get_reg_value( key_instance, L"DriverVersion" );
+        memset( &ret[i], 0, sizeof(ret[i]) );
         ret[i].pnpdevice_id = instance_id;
-        ret[i].dac_type = get_reg_value( key_instance, L"HardwareInformation.DacType" );
-        ret[i].memory_size = get_reg_value_dword( key_instance, L"HardwareInformation.MemorySize" );
+        if (CM_Get_DevNode_Status( &dev_status, &problem, dev_info.DevInst, 0 ) == CR_SUCCESS)
+            ret[i].config_errorcode = problem;
+
+        driver = get_string_devprop( devs, &dev_info, &DEVPKEY_Device_Driver );
+        if (driver)
+        {
+            key_len = wcslen( class_prefix ) + wcslen( driver ) + 1;
+            if ((key_path = calloc( sizeof(WCHAR), key_len )))
+            {
+                swprintf( key_path, key_len, L"%s%s", class_prefix, driver );
+                if (RegOpenKeyExW( HKEY_LOCAL_MACHINE, key_path, 0, KEY_QUERY_VALUE, &key_instance ))
+                    key_instance = NULL;
+                free( key_path );
+            }
+            free( driver );
+        }
+
+        if (key_instance)
+        {
+            ret[i].adapter_compatibility = get_reg_value( key_instance, L"ProviderName" );
+            ret[i].driver_date = get_reg_value( key_instance, L"DriverDate" );
+            ret[i].driver_desc = get_reg_value( key_instance, L"DriverDesc" );
+            ret[i].driver_version = get_reg_value( key_instance, L"DriverVersion" );
+            ret[i].inf_filename = get_reg_value( key_instance, L"InfPath" );
+            ret[i].inf_section = get_reg_value( key_instance, L"InfSection" );
+            ret[i].installed_drivers = get_reg_multisz_csv( key_instance, L"InstalledDisplayDrivers" );
+            ret[i].dac_type = get_reg_value( key_instance, L"HardwareInformation.DacType" );
+            ret[i].memory_size = get_reg_value_dword( key_instance, L"HardwareInformation.MemorySize" );
+            RegCloseKey( key_instance );
+        }
+        if (!ret[i].adapter_compatibility)
+            ret[i].adapter_compatibility = get_devreg_string( devs, &dev_info, SPDRP_MFG );
+        if (!ret[i].adapter_compatibility)
+            ret[i].adapter_compatibility = wcsdup( L"(Standard display types)" );
+        if (!ret[i].driver_desc)
+            ret[i].driver_desc = get_devreg_string( devs, &dev_info, SPDRP_FRIENDLYNAME );
+        if (!ret[i].driver_desc)
+            ret[i].driver_desc = get_devreg_string( devs, &dev_info, SPDRP_DEVICEDESC );
+        if (!ret[i].driver_desc)
+            ret[i].driver_desc = wcsdup( L"Display Adapter" );
+
         if (++i >= nb_allocated)
         {
             nb_allocated *= 2;
@@ -7411,17 +7686,19 @@ static struct display_adapter *get_display_adapters( UINT *count )
             {
                 while (--i)
                 {
+                    free( ret[i].adapter_compatibility );
                     free( ret[i].driver_date );
                     free( ret[i].driver_desc );
                     free( ret[i].driver_version );
+                    free( ret[i].inf_filename );
+                    free( ret[i].inf_section );
+                    free( ret[i].installed_drivers );
                     free( ret[i].pnpdevice_id );
                     free( ret[i].dac_type );
                 }
-                RegCloseKey( key_instance );
                 goto done;
             }
         }
-        RegCloseKey( key_instance );
     }
 
 done:
@@ -7433,29 +7710,6 @@ done:
     }
     *count = i;
     return ret;
-}
-
-#define HW_VENDOR_AMD    0x1002
-#define HW_VENDOR_NVIDIA 0x10de
-#define HW_VENDOR_INTEL  0x8086
-#define HW_VENDOR_WINE   0x0000
-
-static DWORD get_adapter_vendor_id( const WCHAR *desc )
-{
-    if (!desc) return HW_VENDOR_WINE;
-    if (wcsstr( desc, L"AMD" )) return HW_VENDOR_AMD;
-    if (wcsstr( desc, L"NVIDIA" )) return HW_VENDOR_NVIDIA;
-    if (wcsstr( desc, L"Intel" )) return HW_VENDOR_INTEL;
-    return HW_VENDOR_WINE;
-}
-
-static const WCHAR *get_videocontroller_installeddriver( const WCHAR *desc )
-{
-    DWORD vendor_id = get_adapter_vendor_id( desc );
-    if (vendor_id == HW_VENDOR_AMD) return L"aticfx32.dll";
-    if (vendor_id == HW_VENDOR_NVIDIA) return L"nvd3dum.dll";
-    if (vendor_id == HW_VENDOR_INTEL) return L"igdudim32.dll";
-    return L"wine.dll";
 }
 
 static const WCHAR *convert_driverdate( const WCHAR *date )
@@ -7476,8 +7730,11 @@ static enum fill_status fill_videocontroller( struct table *table, const struct 
     struct record_videocontroller *rec;
     struct display_adapter *adapters;
     UINT count, i, offset = 0, row = 0, hres = 1024, vres = 768;
+    DWORD refresh = 60, sysname_len;
+    WCHAR sysnameW[MAX_COMPUTERNAME_LENGTH + 1];
+    DEVMODEW devmode;
     enum fill_status status = FILL_STATUS_UNFILTERED;
-    WCHAR mode[44], device_id[32];
+    WCHAR mode[64], device_id[32];
 
 #ifdef __REACTOS__
     if (!(adapters = get_display_adapters( &count )))
@@ -7494,33 +7751,53 @@ static enum fill_status fill_videocontroller( struct table *table, const struct 
         return FILL_STATUS_FAILED;
     }
 
+    sysname_len = ARRAY_SIZE(sysnameW);
+    if (!GetComputerNameW( sysnameW, &sysname_len ))
+        sysnameW[0] = 0;
+    memset( &devmode, 0, sizeof(devmode) );
+    devmode.dmSize = sizeof(devmode);
+    if (EnumDisplaySettingsW( NULL, ENUM_CURRENT_SETTINGS, &devmode ) && devmode.dmDisplayFrequency)
+        refresh = devmode.dmDisplayFrequency;
+
     for (i = 0; i < count; i++)
     {
+        const WCHAR *desc = adapters[i].driver_desc ? adapters[i].driver_desc : L"Display Adapter";
+
         rec = (struct record_videocontroller *)(table->data + offset);
-        rec->adapter_compatibility = L"(Standard display types)";
+        rec->adapter_compatibility = adapters[i].adapter_compatibility;
         rec->adapter_dactype       = adapters[i].dac_type;
         rec->adapter_ram           = adapters[i].memory_size;
-        rec->availability          = 3; /* Running or Full Power */
+        rec->availability          = 3;
         rec->caption               = adapters[i].driver_desc;
+        rec->config_errorcode      = adapters[i].config_errorcode;
+        rec->creation_class_name   = L"Win32_VideoController";
         rec->current_bitsperpixel  = get_bitsperpixel( &hres, &vres );
         rec->current_horizontalres = hres;
-        rec->current_scanmode      = 2; /* Unknown */
+        rec->current_refreshrate   = refresh;
+        rec->current_scanmode      = 4;
         rec->current_verticalres   = vres;
-        rec->description           = wcsdup( rec->caption );
+        rec->description           = wcsdup( desc );
         swprintf( device_id, ARRAY_SIZE( device_id ), L"VideoController%u", i + 1 );
         rec->device_id             = wcsdup( device_id );
         rec->driverdate            = convert_driverdate( adapters[i].driver_date );
         free( adapters[i].driver_date );
         rec->driverversion         = adapters[i].driver_version;
-        rec->installeddriver       = get_videocontroller_installeddriver( adapters[i].driver_desc );
-        rec->name                  = wcsdup( rec->caption );
+        rec->inf_name              = adapters[i].inf_filename;
+        rec->infsection            = adapters[i].inf_section;
+        rec->installeddriver       = adapters[i].installed_drivers;
+        rec->max_refresh           = refresh;
+        rec->min_refresh           = refresh;
+        rec->name                  = wcsdup( desc );
         rec->pnpdevice_id          = adapters[i].pnpdevice_id;
-        rec->status                = L"OK";
-        rec->videoarchitecture     = 2; /* Unknown */
-        rec->videomemorytype       = 2; /* Unknown */
+        rec->status                = adapters[i].config_errorcode ? L"Error" : L"OK";
+        rec->status_info           = 3;
+        rec->systemclass_name      = L"Win32_ComputerSystem";
+        rec->system_name           = sysnameW[0] ? wcsdup( sysnameW ) : NULL;
+        rec->videoarchitecture     = 5;
+        rec->videomemorytype       = 2;
         swprintf( mode, ARRAY_SIZE( mode ), L"%u x %u x %I64u colors", hres, vres, (UINT64)1 << rec->current_bitsperpixel );
         rec->videomodedescription  = wcsdup( mode );
-        rec->videoprocessor        = wcsdup( rec->caption );
+        rec->videoprocessor        = wcsdup( desc );
         if (!match_row( table, row, cond, &status ))
         {
             free_row_values( table, row );
@@ -7536,6 +7813,245 @@ static enum fill_status fill_videocontroller( struct table *table, const struct 
     free( adapters );
     return status;
 }
+
+#ifdef __REACTOS__
+static enum fill_status fill_systemdriver( struct table *table, const struct expr *cond )
+{
+    struct record_systemdriver *rec;
+    SC_HANDLE manager;
+    ENUM_SERVICE_STATUS_PROCESSW *tmp, *services = NULL;
+    SERVICE_STATUS_PROCESS *status;
+    WCHAR sysnameW[MAX_COMPUTERNAME_LENGTH + 1];
+    DWORD len = ARRAY_SIZE( sysnameW ), needed, count;
+    UINT i, row = 0, offset = 0, size = 256;
+    enum fill_status fill_status = FILL_STATUS_FAILED;
+    BOOL ret;
+
+    if (!(manager = OpenSCManagerW( NULL, NULL, SC_MANAGER_ENUMERATE_SERVICE ))) return FILL_STATUS_FAILED;
+    if (!(services = malloc( size ))) goto done;
+
+    ret = EnumServicesStatusExW( manager, SC_ENUM_PROCESS_INFO, SERVICE_DRIVER,
+                                 SERVICE_STATE_ALL, (BYTE *)services, size, &needed,
+                                 &count, NULL, NULL );
+    if (!ret)
+    {
+        if (GetLastError() != ERROR_MORE_DATA) goto done;
+        size += needed;
+        if (!(tmp = realloc( services, size ))) goto done;
+        services = tmp;
+        ret = EnumServicesStatusExW( manager, SC_ENUM_PROCESS_INFO, SERVICE_DRIVER,
+                                     SERVICE_STATE_ALL, (BYTE *)services, size, &needed,
+                                     &count, NULL, NULL );
+        if (!ret) goto done;
+    }
+    if (!resize_table( table, count, sizeof(*rec) )) goto done;
+
+    if (!GetComputerNameW( sysnameW, &len )) sysnameW[0] = 0;
+    fill_status = FILL_STATUS_UNFILTERED;
+
+    for (i = 0; i < count; i++)
+    {
+        QUERY_SERVICE_CONFIGW *config;
+
+        if (!(config = query_service_config( manager, services[i].lpServiceName ))) continue;
+
+        status = &services[i].ServiceStatusProcess;
+        rec = (struct record_systemdriver *)(table->data + offset);
+        rec->accept_pause     = (status->dwControlsAccepted & SERVICE_ACCEPT_PAUSE_CONTINUE) ? -1 : 0;
+        rec->accept_stop      = (status->dwControlsAccepted & SERVICE_ACCEPT_STOP) ? -1 : 0;
+        rec->caption          = wcsdup( services[i].lpDisplayName );
+        rec->description      = wcsdup( services[i].lpDisplayName );
+        rec->desktop_interact = 0;
+        rec->displayname      = wcsdup( services[i].lpDisplayName );
+        rec->name             = wcsdup( services[i].lpServiceName );
+        rec->pathname         = config->lpBinaryPathName ? wcsdup( config->lpBinaryPathName ) : NULL;
+        rec->servicetype      = get_service_type( status->dwServiceType );
+        rec->started          = (status->dwCurrentState == SERVICE_RUNNING) ? -1 : 0;
+        rec->startmode        = get_service_startmode( config->dwStartType );
+        rec->state            = get_service_state( status->dwCurrentState );
+        rec->status           = L"OK";
+        rec->systemname       = sysnameW[0] ? wcsdup( sysnameW ) : NULL;
+        free( config );
+        if (!match_row( table, row, cond, &fill_status ))
+        {
+            free_row_values( table, row );
+            continue;
+        }
+        offset += sizeof(*rec);
+        row++;
+    }
+
+    table->num_rows = row;
+
+done:
+    CloseServiceHandle( manager );
+    free( services );
+    return fill_status;
+}
+
+static enum fill_status fill_pnpsigneddriver( struct table *table, const struct expr *cond )
+{
+    static const WCHAR class_prefix[] = L"System\\CurrentControlSet\\Control\\Class\\";
+    struct record_pnpsigneddriver *rec;
+    HDEVINFO devs;
+    SP_DEVINFO_DATA dev_info = { .cbSize = sizeof(SP_DEVINFO_DATA) };
+    DWORD idx = 0, allocated = 16;
+    UINT row = 0, offset = 0;
+    enum fill_status status = FILL_STATUS_UNFILTERED;
+
+    devs = SetupDiGetClassDevsW( NULL, NULL, NULL, DIGCF_ALLCLASSES | DIGCF_PRESENT );
+    if (devs == INVALID_HANDLE_VALUE)
+    {
+        table->num_rows = 0;
+        return status;
+    }
+
+    if (!resize_table( table, allocated, sizeof(*rec) ))
+    {
+        SetupDiDestroyDeviceInfoList( devs );
+        return FILL_STATUS_FAILED;
+    }
+
+    while (SetupDiEnumDeviceInfo( devs, idx++, &dev_info ))
+    {
+        WCHAR *driver, *instance_id, *key_path, *raw_date = NULL;
+        HKEY key_instance = NULL;
+        DWORD size = 0;
+
+        SetupDiGetDeviceInstanceIdW( devs, &dev_info, NULL, 0, &size );
+        if (GetLastError() != ERROR_INSUFFICIENT_BUFFER) continue;
+        if (!(instance_id = malloc( size * sizeof(WCHAR) ))) continue;
+        if (!SetupDiGetDeviceInstanceIdW( devs, &dev_info, instance_id, size, NULL ))
+        {
+            free( instance_id );
+            continue;
+        }
+
+        if (row >= allocated)
+        {
+            allocated *= 2;
+            if (!resize_table( table, allocated, sizeof(*rec) ))
+            {
+                free( instance_id );
+                break;
+            }
+        }
+
+        driver = get_string_devprop( devs, &dev_info, &DEVPKEY_Device_Driver );
+        if (driver)
+        {
+            SIZE_T key_len = ARRAY_SIZE(class_prefix) + wcslen( driver );
+            if ((key_path = calloc( key_len, sizeof(WCHAR) )))
+            {
+                swprintf( key_path, key_len, L"%s%s", class_prefix, driver );
+                if (RegOpenKeyExW( HKEY_LOCAL_MACHINE, key_path, 0, KEY_QUERY_VALUE, &key_instance ))
+                    key_instance = NULL;
+                free( key_path );
+            }
+            free( driver );
+        }
+
+        rec = (struct record_pnpsigneddriver *)(table->data + offset);
+        memset( rec, 0, sizeof(*rec) );
+        rec->class_guid   = get_devreg_string( devs, &dev_info, SPDRP_CLASSGUID );
+        rec->compat_id    = get_devreg_string( devs, &dev_info, SPDRP_COMPATIBLEIDS );
+        rec->description  = get_devreg_string( devs, &dev_info, SPDRP_DEVICEDESC );
+        rec->device_class = get_devreg_string( devs, &dev_info, SPDRP_CLASS );
+        rec->device_id    = instance_id;
+        rec->friendly_name = get_devreg_string( devs, &dev_info, SPDRP_FRIENDLYNAME );
+        rec->device_name  = rec->friendly_name ? wcsdup( rec->friendly_name ) :
+                            (rec->description ? wcsdup( rec->description ) : NULL);
+        rec->hardware_id  = get_devreg_string( devs, &dev_info, SPDRP_HARDWAREID );
+        rec->manufacturer = get_devreg_string( devs, &dev_info, SPDRP_MFG );
+
+        if (key_instance)
+        {
+            raw_date = get_reg_value( key_instance, L"DriverDate" );
+            rec->driver_date = convert_driverdate( raw_date );
+            free( raw_date );
+            rec->driver_provider_name = get_reg_value( key_instance, L"ProviderName" );
+            rec->driver_version = get_reg_value( key_instance, L"DriverVersion" );
+            rec->inf_name = get_reg_value( key_instance, L"InfPath" );
+            rec->is_signed = rec->inf_name ? -1 : 0;
+            rec->signer = rec->driver_provider_name ? wcsdup( rec->driver_provider_name ) : NULL;
+            RegCloseKey( key_instance );
+        }
+
+        if (!match_row( table, row, cond, &status ))
+        {
+            free_row_values( table, row );
+            continue;
+        }
+        offset += sizeof(*rec);
+        row++;
+    }
+
+    SetupDiDestroyDeviceInfoList( devs );
+    table->num_rows = row;
+    return status;
+}
+
+static enum fill_status fill_displayconfig( struct table *table, const struct expr *cond )
+{
+    struct record_displayconfig *rec;
+    DISPLAY_DEVICEW dd;
+    DEVMODEW dm;
+    UINT idx = 0, row = 0, offset = 0, allocated = 2;
+    enum fill_status status = FILL_STATUS_UNFILTERED;
+
+    if (!resize_table( table, allocated, sizeof(*rec) )) return FILL_STATUS_FAILED;
+
+    memset( &dd, 0, sizeof(dd) );
+    dd.cb = sizeof(dd);
+    while (EnumDisplayDevicesW( NULL, idx++, &dd, 0 ))
+    {
+        if (!(dd.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP))
+        {
+            memset( &dd, 0, sizeof(dd) );
+            dd.cb = sizeof(dd);
+            continue;
+        }
+        memset( &dm, 0, sizeof(dm) );
+        dm.dmSize = sizeof(dm);
+        if (!EnumDisplaySettingsW( dd.DeviceName, ENUM_CURRENT_SETTINGS, &dm ))
+            EnumDisplaySettingsW( NULL, ENUM_CURRENT_SETTINGS, &dm );
+
+        if (row >= allocated)
+        {
+            allocated *= 2;
+            if (!resize_table( table, allocated, sizeof(*rec) )) break;
+        }
+
+        rec = (struct record_displayconfig *)(table->data + offset);
+        memset( rec, 0, sizeof(*rec) );
+        rec->bits_per_pel      = dm.dmBitsPerPel ? dm.dmBitsPerPel : 32;
+        rec->caption           = wcsdup( dd.DeviceString[0] ? dd.DeviceString : dd.DeviceName );
+        rec->description       = wcsdup( dd.DeviceString[0] ? dd.DeviceString : dd.DeviceName );
+        rec->device_name       = wcsdup( dd.DeviceString[0] ? dd.DeviceString : dd.DeviceName );
+        rec->display_frequency = dm.dmDisplayFrequency ? dm.dmDisplayFrequency : 60;
+        rec->driver_version    = wcsdup( L"10.0" );
+        rec->pels_height       = dm.dmPelsHeight ? dm.dmPelsHeight : 768;
+        rec->pels_width        = dm.dmPelsWidth ? dm.dmPelsWidth : 1024;
+        rec->setting_id        = wcsdup( dd.DeviceName );
+        rec->spec_version      = dm.dmSpecVersion;
+
+        if (!match_row( table, row, cond, &status ))
+        {
+            free_row_values( table, row );
+        }
+        else
+        {
+            offset += sizeof(*rec);
+            row++;
+        }
+        memset( &dd, 0, sizeof(dd) );
+        dd.cb = sizeof(dd);
+    }
+
+    table->num_rows = row;
+    return status;
+}
+#endif
 
 static WCHAR *get_volume_driveletter( const WCHAR *volume )
 {
@@ -8529,6 +9045,9 @@ static struct table cimv2_builtin_classes[] =
 #ifdef __REACTOS__
     { L"Win32_Environment", C(col_environment), 0, 0, NULL, fill_environment },
 #endif
+#ifdef __REACTOS__
+    { L"Win32_DisplayConfiguration", C(col_displayconfig), 0, 0, NULL, fill_displayconfig },
+#endif
     { L"Win32_DisplayControllerConfiguration", C(col_displaycontrollerconfig), 0, 0, NULL, fill_displaycontrollerconfig },
     { L"Win32_Fan", C(col_fan), 0, 0, NULL, fill_fan },
     { L"Win32_IP4RouteTable", C(col_ip4routetable), 0, 0, NULL, fill_ip4routetable },
@@ -8544,6 +9063,9 @@ static struct table cimv2_builtin_classes[] =
     { L"Win32_PhysicalMemory", C(col_physicalmemory), 0, 0, NULL, fill_physicalmemory },
     { L"Win32_PhysicalMemoryArray", C(col_physicalmemoryarray), 0, 0, NULL, fill_physicalmemoryarray },
     { L"Win32_PnPEntity", C(col_pnpentity), 0, 0, NULL, fill_pnpentity },
+#ifdef __REACTOS__
+    { L"Win32_PnPSignedDriver", C(col_pnpsigneddriver), 0, 0, NULL, fill_pnpsigneddriver },
+#endif
     { L"Win32_Printer", C(col_printer), 0, 0, NULL, fill_printer },
     { L"Win32_Process", C(col_process), 0, 0, NULL, fill_process },
     { L"Win32_Processor", C(col_processor), 0, 0, NULL, fill_processor },
@@ -8556,6 +9078,9 @@ static struct table cimv2_builtin_classes[] =
     { L"Win32_SoundDevice", C(col_sounddevice), 0, 0, NULL, fill_sounddevice },
 #ifdef __REACTOS__
     { L"Win32_StartupCommand", C(col_startupcommand), 0, 0, NULL, fill_startupcommand },
+#endif
+#ifdef __REACTOS__
+    { L"Win32_SystemDriver", C(col_systemdriver), 0, 0, NULL, fill_systemdriver },
 #endif
     { L"Win32_SystemEnclosure", C(col_systemenclosure), 0, 0, NULL, fill_systemenclosure },
 #ifdef __REACTOS__

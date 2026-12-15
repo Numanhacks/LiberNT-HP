@@ -1,6 +1,6 @@
 @ stub EvtArchiveExportedLog
 @ stub EvtCancel
-@ stub EvtClearLog
+@ stdcall EvtClearLog(ptr wstr wstr long)
 @ stdcall EvtClose(ptr)
 @ stdcall EvtCreateBookmark(wstr)
 @ stdcall EvtCreateRenderContext(long ptr long)
@@ -15,26 +15,26 @@
 @ stub EvtGetObjectArraySize
 @ stub EvtGetPublisherMetadataProperty
 @ stub EvtGetQueryInfo
-@ stub EvtIntAssertConfig
+@ stdcall EvtIntAssertConfig(ptr wstr long)
 @ stub EvtIntCreateBinXMLFromCustomXML
 @ stub EvtIntCreateLocalLogfile
 @ stub EvtIntGetClassicLogDisplayName
 @ stub EvtIntRenderResourceEventTemplate
 @ stub EvtIntReportAuthzEventAndSourceAsync
 @ stub EvtIntReportEventAndSourceAsync
-@ stub EvtIntRetractConfig
+@ stdcall EvtIntRetractConfig(ptr wstr long)
 @ stub EvtIntSysprepCleanup
 @ stub EvtIntWriteXmlEventToLocalLogfile
 @ stdcall EvtNext(ptr long ptr long long ptr)
 @ stdcall EvtNextChannelPath(ptr long ptr ptr)
 @ stub EvtNextEventMetadata
-@ stub EvtNextPublisherId
+@ stdcall EvtNextPublisherId(ptr long ptr ptr)
 @ stdcall EvtOpenChannelConfig(ptr wstr long)
 @ stdcall EvtOpenChannelEnum(ptr long)
 @ stub EvtOpenEventMetadataEnum
 @ stdcall EvtOpenLog(ptr wstr long)
-@ stub EvtOpenPublisherEnum
-@ stub EvtOpenPublisherMetadata
+@ stdcall EvtOpenPublisherEnum(ptr long)
+@ stdcall EvtOpenPublisherMetadata(ptr wstr wstr long long)
 @ stdcall EvtOpenSession(long ptr long long)
 @ stdcall EvtQuery(ptr wstr wstr long)
 @ stdcall EvtRender(ptr ptr long long ptr ptr ptr)

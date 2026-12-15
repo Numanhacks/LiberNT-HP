@@ -175,18 +175,46 @@ CombinePath(
     IN PCWSTR Root,
     IN PCWSTR Relative)
 {
+    WCHAR Clean[MAX_PATH];
     DWORD RootLength = lstrlenW(Root);
+    DWORD CleanLength = 0;
+    PCWSTR Cursor = Relative;
 
-    while (*Relative == L'\\')
-        Relative++;
+    while (*Cursor)
+    {
+        PCWSTR Start;
+        SIZE_T SegmentLength;
 
-    if (RootLength + 1 + lstrlenW(Relative) >= MAX_PATH)
+        while (*Cursor == L'\\' || *Cursor == L'/')
+            Cursor++;
+        if (!*Cursor)
+            break;
+
+        Start = Cursor;
+        while (*Cursor && *Cursor != L'\\' && *Cursor != L'/')
+            Cursor++;
+        SegmentLength = (SIZE_T)(Cursor - Start);
+
+        if (SegmentLength == 1 && Start[0] == L'.')
+            continue;
+        if (CleanLength && CleanLength + 1 >= MAX_PATH)
+            return FALSE;
+        if (CleanLength)
+            Clean[CleanLength++] = L'\\';
+        if (CleanLength + SegmentLength >= MAX_PATH)
+            return FALSE;
+        memcpy(Clean + CleanLength, Start, SegmentLength * sizeof(WCHAR));
+        CleanLength += (DWORD)SegmentLength;
+    }
+    Clean[CleanLength] = UNICODE_NULL;
+
+    if (RootLength + (CleanLength ? 1 : 0) + CleanLength >= MAX_PATH)
         return FALSE;
 
     lstrcpyW(Buffer, Root);
-    if (RootLength && Buffer[RootLength - 1] != L'\\' && *Relative)
+    if (RootLength && Buffer[RootLength - 1] != L'\\' && CleanLength)
         lstrcatW(Buffer, L"\\");
-    lstrcatW(Buffer, Relative);
+    lstrcatW(Buffer, Clean);
     return TRUE;
 }
 
@@ -515,6 +543,33 @@ StageCopyFiles(
 }
 
 static VOID
+StageSourceDisksFiles(
+    IN HINF hInf,
+    IN OUT PSTAGE_PACKAGE_CONTEXT Package)
+{
+    static const WCHAR Prefix[] = L"SourceDisksFiles";
+    WCHAR Section[MAX_INF_SECTION_NAME_LENGTH + 1], FileName[MAX_PATH];
+    DWORD Index;
+    INFCONTEXT Context;
+
+    for (Index = 0; SetupEnumInfSectionsW(hInf, Index, Section, ARRAY_SIZE(Section), NULL); Index++)
+    {
+        if (_wcsnicmp(Section, Prefix, ARRAY_SIZE(Prefix) - 1) != 0)
+            continue;
+        if (Section[ARRAY_SIZE(Prefix) - 1] != UNICODE_NULL &&
+            Section[ARRAY_SIZE(Prefix) - 1] != L'.')
+            continue;
+        if (!SetupFindFirstLineW(hInf, Section, NULL, &Context))
+            continue;
+        do
+        {
+            if (SetupGetStringFieldW(&Context, 0, FileName, ARRAY_SIZE(FileName), NULL) && FileName[0])
+                StageCopyFile(hInf, FileName, Package);
+        } while (SetupFindNextLine(&Context, &Context));
+    }
+}
+
+static VOID
 StageCatalogFiles(
     IN HINF hInf,
     IN PCWSTR SourceRoot,
@@ -801,6 +856,7 @@ SETUPAPI_StageDriverPackage(
         Package.SourceRoot = SourceRoot;
         Package.StoreRoot = Store;
         StageCopyFiles(hInf, &Package);
+        StageSourceDisksFiles(hInf, &Package);
         FreeNameList(&Package.Sections);
         FreeNameList(&Package.Files);
 
@@ -1540,4 +1596,221 @@ SetupGetInfDriverStoreLocationA(
                                          Result, ARRAY_SIZE(Result), NULL))
         return FALSE;
     return ReturnAnsiPath(Result, ReturnBuffer, ReturnBufferSize, RequiredSize);
+}
+
+static BOOL
+VerifyCatalogSignature(
+    IN PCWSTR CatalogPath,
+    OUT PWSTR SignerName OPTIONAL,
+    IN DWORD SignerNameSize,
+    OUT PDWORD SignerScore OPTIONAL)
+{
+    GUID Action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    WINTRUST_FILE_INFO File;
+    WINTRUST_DATA Data;
+    CRYPT_PROVIDER_DATA *Provider;
+    CRYPT_PROVIDER_SGNR *Signer;
+    CERT_CHAIN_POLICY_PARA Policy;
+    CERT_CHAIN_POLICY_STATUS Result;
+    LONG TrustStatus;
+    DWORD Score = SIGNERSCORE_UNSIGNED;
+
+    if (SignerName && SignerNameSize)
+        SignerName[0] = UNICODE_NULL;
+    if (SignerScore)
+        *SignerScore = SIGNERSCORE_UNSIGNED;
+
+    ZeroMemory(&File, sizeof(File));
+    File.cbStruct = sizeof(File);
+    File.pcwszFilePath = CatalogPath;
+    ZeroMemory(&Data, sizeof(Data));
+    Data.cbStruct = sizeof(Data);
+    Data.dwUIChoice = WTD_UI_NONE;
+    Data.fdwRevocationChecks = WTD_REVOKE_NONE;
+    Data.dwUnionChoice = WTD_CHOICE_FILE;
+    Data.pFile = &File;
+    Data.dwStateAction = WTD_STATEACTION_VERIFY;
+    Data.dwProvFlags = WTD_CACHE_ONLY_URL_RETRIEVAL | WTD_REVOCATION_CHECK_NONE;
+
+    TrustStatus = WinVerifyTrust((HWND)INVALID_HANDLE_VALUE, &Action, &Data);
+    if (TrustStatus == ERROR_SUCCESS)
+    {
+        Provider = WTHelperProvDataFromStateData(Data.hWVTStateData);
+        Signer = Provider ? WTHelperGetProvSignerFromChain(Provider, 0, FALSE, 0) : NULL;
+        if (Signer && Signer->pChainContext && Signer->pChainContext->cChain &&
+            Signer->pChainContext->rgpChain[0]->cElement)
+        {
+            PCCERT_CONTEXT Leaf = Signer->pChainContext->rgpChain[0]->rgpElement[0]->pCertContext;
+            if (SignerName && SignerNameSize && Leaf)
+                CertGetNameStringW(Leaf, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, NULL, SignerName, SignerNameSize);
+
+            ZeroMemory(&Policy, sizeof(Policy));
+            Policy.cbSize = sizeof(Policy);
+            ZeroMemory(&Result, sizeof(Result));
+            Result.cbSize = sizeof(Result);
+            if (CertVerifyCertificateChainPolicy(CERT_CHAIN_POLICY_MICROSOFT_ROOT, Signer->pChainContext, &Policy, &Result) &&
+                Result.dwError == ERROR_SUCCESS &&
+                CertificateHasWhqlUsage(Leaf))
+            {
+                Score = SIGNERSCORE_WHQL;
+            }
+            else
+            {
+                Score = SIGNERSCORE_AUTHENTICODE;
+            }
+        }
+    }
+
+    Data.dwStateAction = WTD_STATEACTION_CLOSE;
+    WinVerifyTrust((HWND)INVALID_HANDLE_VALUE, &Action, &Data);
+
+    if (SignerScore)
+        *SignerScore = Score;
+    if (TrustStatus != ERROR_SUCCESS)
+    {
+        SetLastError((DWORD)TrustStatus);
+        return FALSE;
+    }
+    return TRUE;
+}
+
+BOOL WINAPI
+SetupVerifyInfFileW(
+    IN PCWSTR InfName,
+    IN PSP_ALTPLATFORM_INFO AltPlatformInfo,
+    OUT PSP_INF_SIGNER_INFO_W InfSignerInfo)
+{
+    WCHAR FullInf[MAX_PATH], InfDir[MAX_PATH], CatalogName[MAX_PATH], CatalogPath[MAX_PATH];
+    WCHAR SignerName[MAX_PATH];
+    PWSTR BaseName = NULL;
+    HINF hInf;
+    DWORD Length, Score = SIGNERSCORE_UNSIGNED;
+
+    UNREFERENCED_PARAMETER(AltPlatformInfo);
+
+    if (!InfName || !InfName[0])
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    if (InfSignerInfo &&
+        InfSignerInfo->cbSize != sizeof(SP_INF_SIGNER_INFO_V1_W) &&
+        InfSignerInfo->cbSize != sizeof(SP_INF_SIGNER_INFO_V2_W))
+    {
+        SetLastError(ERROR_INVALID_USER_BUFFER);
+        return FALSE;
+    }
+
+    Length = GetFullPathNameW(InfName, ARRAY_SIZE(FullInf), FullInf, &BaseName);
+    if (Length == 0 || Length >= ARRAY_SIZE(FullInf) || !BaseName)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    if (GetFileAttributesW(FullInf) == INVALID_FILE_ATTRIBUTES)
+        return FALSE;
+
+    hInf = SetupOpenInfFileW(FullInf, NULL, INF_STYLE_WIN4, NULL);
+    if (hInf == INVALID_HANDLE_VALUE)
+        return FALSE;
+
+    CatalogPath[0] = UNICODE_NULL;
+    if (SETUPAPI_GetInfCatalogFile(hInf, CatalogName, ARRAY_SIZE(CatalogName)))
+    {
+        lstrcpynW(InfDir, FullInf, (INT)(BaseName - FullInf) + 1);
+        if (!CombinePath(CatalogPath, InfDir, CatalogName) ||
+            GetFileAttributesW(CatalogPath) == INVALID_FILE_ATTRIBUTES)
+        {
+            CatalogPath[0] = UNICODE_NULL;
+        }
+    }
+    SetupCloseInfFile(hInf);
+
+    if (!CatalogPath[0])
+    {
+        WCHAR PublishedCat[MAX_PATH];
+        PWSTR Dot;
+        UINT WinLen = GetSystemWindowsDirectoryW(PublishedCat, ARRAY_SIZE(PublishedCat));
+        if (WinLen > 0 && WinLen + 64 + lstrlenW(BaseName) < ARRAY_SIZE(PublishedCat))
+        {
+            lstrcatW(PublishedCat, L"\\System32\\CatRoot\\{F750E6C3-38EE-11D1-85E5-00C04FC295EE}\\");
+            lstrcatW(PublishedCat, BaseName);
+            Dot = wcsrchr(PublishedCat, L'.');
+            if (Dot && lstrlenW(PublishedCat) - (Dot - PublishedCat) >= 4)
+            {
+                lstrcpyW(Dot, L".cat");
+                if (GetFileAttributesW(PublishedCat) != INVALID_FILE_ATTRIBUTES)
+                    lstrcpyW(CatalogPath, PublishedCat);
+            }
+        }
+    }
+
+    if (!CatalogPath[0])
+    {
+        SetLastError(ERROR_NO_CATALOG_FOR_OEM_INF);
+        return FALSE;
+    }
+
+    SignerName[0] = UNICODE_NULL;
+    if (!VerifyCatalogSignature(CatalogPath, SignerName, ARRAY_SIZE(SignerName), &Score))
+        return FALSE;
+
+    if (InfSignerInfo)
+    {
+        lstrcpynW(InfSignerInfo->CatalogFile, CatalogPath, ARRAY_SIZE(InfSignerInfo->CatalogFile));
+        lstrcpynW(InfSignerInfo->DigitalSigner, SignerName, ARRAY_SIZE(InfSignerInfo->DigitalSigner));
+        InfSignerInfo->DigitalSignerVersion[0] = UNICODE_NULL;
+        if (InfSignerInfo->cbSize >= sizeof(SP_INF_SIGNER_INFO_V2_W))
+            ((PSP_INF_SIGNER_INFO_V2_W)InfSignerInfo)->SignerScore = Score;
+    }
+
+    SetLastError(ERROR_SUCCESS);
+    return TRUE;
+}
+
+BOOL WINAPI
+SetupVerifyInfFileA(
+    IN PCSTR InfName,
+    IN PSP_ALTPLATFORM_INFO AltPlatformInfo,
+    OUT PSP_INF_SIGNER_INFO_A InfSignerInfo)
+{
+    WCHAR InfNameW[MAX_PATH];
+    SP_INF_SIGNER_INFO_V2_W InfoW;
+
+    if (!InfName || !InfName[0])
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    if (InfSignerInfo &&
+        InfSignerInfo->cbSize != sizeof(SP_INF_SIGNER_INFO_V1_A) &&
+        InfSignerInfo->cbSize != sizeof(SP_INF_SIGNER_INFO_V2_A))
+    {
+        SetLastError(ERROR_INVALID_USER_BUFFER);
+        return FALSE;
+    }
+    if (!MultiByteToWideChar(CP_ACP, 0, InfName, -1, InfNameW, ARRAY_SIZE(InfNameW)))
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+
+    ZeroMemory(&InfoW, sizeof(InfoW));
+    InfoW.cbSize = sizeof(InfoW);
+    if (!SetupVerifyInfFileW(InfNameW, AltPlatformInfo, InfSignerInfo ? (PSP_INF_SIGNER_INFO_W)&InfoW : NULL))
+        return FALSE;
+
+    if (InfSignerInfo)
+    {
+        WideCharToMultiByte(CP_ACP, 0, InfoW.CatalogFile, -1, InfSignerInfo->CatalogFile,
+                            ARRAY_SIZE(InfSignerInfo->CatalogFile), NULL, NULL);
+        WideCharToMultiByte(CP_ACP, 0, InfoW.DigitalSigner, -1, InfSignerInfo->DigitalSigner,
+                            ARRAY_SIZE(InfSignerInfo->DigitalSigner), NULL, NULL);
+        WideCharToMultiByte(CP_ACP, 0, InfoW.DigitalSignerVersion, -1, InfSignerInfo->DigitalSignerVersion,
+                            ARRAY_SIZE(InfSignerInfo->DigitalSignerVersion), NULL, NULL);
+        if (InfSignerInfo->cbSize >= sizeof(SP_INF_SIGNER_INFO_V2_A))
+            ((PSP_INF_SIGNER_INFO_V2_A)InfSignerInfo)->SignerScore = InfoW.SignerScore;
+    }
+
+    return TRUE;
 }
