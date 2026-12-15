@@ -795,11 +795,66 @@ RtwSetTxPower(
     }
 }
 
+BOOLEAN
+RtwChannelLayout(
+    _In_ UCHAR Primary,
+    _In_ UCHAR Center,
+    _In_ UCHAR Bandwidth,
+    _Out_ PUCHAR PrimaryIndex)
+{
+    LONG Offset = (LONG)Primary - (LONG)Center;
+
+    ASSERT(PrimaryIndex != NULL);
+
+    *PrimaryIndex = RTW_SC_DONT_CARE;
+    switch (Bandwidth)
+    {
+        case RTW_BW_20:
+            return Offset == 0;
+        case RTW_BW_40:
+            if (Offset == 2)
+                *PrimaryIndex = RTW_SC_20_UPPER;
+            else if (Offset == -2)
+                *PrimaryIndex = RTW_SC_20_LOWER;
+            else
+                return FALSE;
+            return Center > 2;
+        case RTW_BW_80:
+            if (Primary <= 14)
+                return FALSE;
+            if (Offset == 2)
+                *PrimaryIndex = RTW_SC_20_UPPER;
+            else if (Offset == -2)
+                *PrimaryIndex = RTW_SC_20_LOWER;
+            else if (Offset == 6)
+                *PrimaryIndex = RTW_SC_20_UPMOST;
+            else if (Offset == -6)
+                *PrimaryIndex = RTW_SC_20_LOWEST;
+            else
+                return FALSE;
+            return TRUE;
+        default:
+            return FALSE;
+    }
+}
+
 VOID
 RtwPhySetChannel(
     _In_ PCRTW_IO Io,
     _In_ PCRTW_PHY_STATE State,
     _In_ UCHAR Channel)
+{
+    RtwPhySetChannelWidth(Io, State, Channel, Channel, RTW_BW_20, RTW_SC_DONT_CARE);
+}
+
+VOID
+RtwPhySetChannelWidth(
+    _In_ PCRTW_IO Io,
+    _In_ PCRTW_PHY_STATE State,
+    _In_ UCHAR Primary,
+    _In_ UCHAR Center,
+    _In_ UCHAR Bandwidth,
+    _In_ UCHAR PrimaryIndex)
 {
     static const ULONG Swing[] = { 0x200, 0x16A, 0x101, 0x0B6 };
     BOOLEAN Band5G;
@@ -812,9 +867,14 @@ RtwPhySetChannel(
 
     ASSERT(Io != NULL);
     ASSERT(State != NULL);
-    ASSERT(RtwIsValidChannel(Channel));
+    ASSERT(Bandwidth <= RTW_BW_80);
+    ASSERT(RtwIsValidChannel(Primary));
+    ASSERT((Primary > 14) == (Center > 14));
+    ASSERT(Bandwidth != RTW_BW_20 || (Center == Primary && PrimaryIndex == RTW_SC_DONT_CARE));
+    ASSERT(Bandwidth != RTW_BW_40 || PrimaryIndex == RTW_SC_20_UPPER || PrimaryIndex == RTW_SC_20_LOWER);
+    ASSERT(Bandwidth != RTW_BW_80 || (Center > 35 && PrimaryIndex >= RTW_SC_20_UPPER && PrimaryIndex <= RTW_SC_20_LOWEST));
 
-    Band5G = Channel > 14;
+    Band5G = Primary > 14;
     if (!Band5G)
     {
         RtwWrite32Mask(Io, RTW_REG_RXPSEL, 0x10000000, 1);
@@ -824,7 +884,7 @@ RtwPhySetChannel(
         RtwWrite32Mask(Io, RTW_REG_TXSCALE_A, 0xF00, 0);
         RtwWrite32Mask(Io, RTW_REG_CLKTRK, 0x1FFE0000, 0x96A);
         /* TODO: the SRRC regulatory CCK filter; LiberNT has no regulatory domain yet, so the default filter applies */
-        if (Channel == 14)
+        if (Primary == 14)
         {
             Io->Write32(Io->Context, RTW_REG_TXSF2, 0x0000B81C);
             RtwWrite32Mask(Io, RTW_REG_TXSF6, 0x0000FFFF, 0x0000);
@@ -839,30 +899,43 @@ RtwPhySetChannel(
     }
     else
     {
-        ASSERT(Channel > 35);
+        ASSERT(Primary > 35);
         RtwWrite32Mask(Io, RTW_REG_ENTXCCK, 0x00040000, 1);
         RtwWrite32Mask(Io, RTW_REG_CCK_CHECK, 0x80, 1);
         RtwWrite32Mask(Io, RTW_REG_RXPSEL, 0x10000000, 0);
         RtwWrite32Mask(Io, RTW_REG_RXCCAMSK, 0x0000FC00, 15);
-        if (Channel <= 64)
+        if (Primary <= 64)
             ScaleBand = 1;
-        else if (Channel <= 144)
+        else if (Primary <= 144)
             ScaleBand = 2;
         else
             ScaleBand = 3;
         RtwWrite32Mask(Io, RTW_REG_TXSCALE_A, 0xF00, ScaleBand);
-        if (Channel <= 48)
+        if (Primary <= 48)
             ClkTrk = 0x494;
-        else if (Channel <= 64)
+        else if (Primary <= 64)
             ClkTrk = 0x453;
-        else if (Channel <= 116)
+        else if (Primary <= 116)
             ClkTrk = 0x452;
         else
             ClkTrk = 0x412;
         RtwWrite32Mask(Io, RTW_REG_CLKTRK, 0x1FFE0000, ClkTrk);
     }
     Value = Io->Read32(Io->Context, RTW_REG_ADCCLK);
-    Io->Write32(Io->Context, RTW_REG_ADCCLK, (Value & 0xFFCFFC00) | 0x10010000);
+    if (Bandwidth == RTW_BW_40)
+    {
+        RtwWrite32Mask(Io, RTW_REG_RXSB, 0x10, PrimaryIndex == RTW_SC_20_UPPER ? 1 : 0);
+        Value = (Value & 0xFF3FF300) | 0x20020000 | ((ULONG)(PrimaryIndex & 0xF) << 2) | RTW_BW_40;
+    }
+    else if (Bandwidth == RTW_BW_80)
+    {
+        Value = (Value & 0xFCFFCF00) | 0x40040000 | ((ULONG)(PrimaryIndex & 0xF) << 2) | RTW_BW_80;
+    }
+    else
+    {
+        Value = (Value & 0xFFCFFC00) | 0x10010000;
+    }
+    Io->Write32(Io->Context, RTW_REG_ADCCLK, Value);
     RtwWrite32Mask(Io, RTW_REG_ADC160, 0x40000000, 1);
 
     SwingSetting = Band5G ? State->Efuse.SwingSetting5G : State->Efuse.SwingSetting2G;
@@ -870,8 +943,18 @@ RtwPhySetChannel(
     ASSERT(SwingIndex < sizeof(Swing) / sizeof(Swing[0]));
     RtwWrite32Mask(Io, RTW_REG_TXSCALE_A, 0xFFE00000, Swing[SwingIndex]);
 
-    Io->Write8(Io->Context, RTW_REG_DATA_SC, 0);
-    RtwClear32(Io, RTW_REG_WMAC_TRXPTCL_CTL, 0x180);
+    if (Bandwidth == RTW_BW_80)
+        Io->Write8(Io->Context, RTW_REG_DATA_SC, (UCHAR)(PrimaryIndex |
+                   ((PrimaryIndex == RTW_SC_20_UPPER || PrimaryIndex == RTW_SC_20_UPMOST ?
+                     RTW_SC_40_UPPER : RTW_SC_40_LOWER) << 4)));
+    else
+        Io->Write8(Io->Context, RTW_REG_DATA_SC, PrimaryIndex);
+    Value = Io->Read32(Io->Context, RTW_REG_WMAC_TRXPTCL_CTL) & ~0x180UL;
+    if (Bandwidth == RTW_BW_80)
+        Value |= 0x100;
+    else if (Bandwidth == RTW_BW_40)
+        Value |= 0x080;
+    Io->Write32(Io->Context, RTW_REG_WMAC_TRXPTCL_CTL, Value);
     RtwClear32(Io, RTW_REG_AFE_CTRL1, 0x00300000);
     Io->Write8(Io->Context, RTW_REG_USTIME_TSF, 80);
     Io->Write8(Io->Context, RTW_REG_USTIME_EDCA, 80);
@@ -882,13 +965,14 @@ RtwPhySetChannel(
 
     Value = RtwReadRf(Io, RTW_RF_CHANNEL, RTW_RF_MASK);
     Value &= ~(RTW_RF18_BAND_MASK | RTW_RF18_CHANNEL_MASK | RTW_RF18_RFSI_MASK | RTW_RF18_BW_MASK);
-    Value |= Channel | RTW_RF18_BW_20M;
+    Value |= Center | (Bandwidth == RTW_BW_80 ? RTW_RF18_BW_80M :
+                        Bandwidth == RTW_BW_40 ? RTW_RF18_BW_40M : RTW_RF18_BW_20M);
     if (Band5G)
     {
         Value |= RTW_RF18_BAND_5G;
-        if (Channel >= 100 && Channel <= 140)
+        if (Primary >= 100 && Primary <= 140)
             Value |= RTW_RF18_RFSI_GE;
-        else if (Channel > 140)
+        else if (Primary > 140)
             Value |= RTW_RF18_RFSI_GT;
         RtwSwitchRfSet(Io, RtwRfSetWla);
         RtwWriteRf(Io, RTW_RF_LUTDBG, 0x40, 0);
@@ -904,10 +988,10 @@ RtwPhySetChannel(
     RtwWriteRf(Io, RTW_RF_XTALX2, 0x80000, 1);
 
     RtwWrite32Mask(Io, RTW_REG_ACBB0, 0x30000000, 2);
-    RtwWrite32Mask(Io, RTW_REG_ACBBRXFIR, 0x30000000, 2);
-    RtwWrite32Mask(Io, RTW_REG_TXDFIR, 0x80000000, 1);
-    RtwWrite32Mask(Io, RTW_REG_CHFIR, 0x80000000, 0);
-    RtwSetTxPower(Io, &State->Efuse, Channel);
+    RtwWrite32Mask(Io, RTW_REG_ACBBRXFIR, 0x30000000, Bandwidth == RTW_BW_80 ? 1 : 2);
+    RtwWrite32Mask(Io, RTW_REG_TXDFIR, 0x80000000, Bandwidth == RTW_BW_20 ? 1 : 0);
+    RtwWrite32Mask(Io, RTW_REG_CHFIR, 0x80000000, Bandwidth == RTW_BW_80 ? 1 : 0);
+    RtwSetTxPower(Io, &State->Efuse, Primary);
     /* TODO: IQK through the firmware H2C command */
 }
 

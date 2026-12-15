@@ -103,6 +103,10 @@ C_ASSERT(RTW_TX_DATA_SLOTS <= RTW_TRX_BD_IDX_MASK);
 #define DOT11_IE_VENDOR                 221
 #define DOT11_IE_HT_CAPABILITIES        45
 #define DOT11_HT_CAPABILITIES_LENGTH    26
+#define DOT11_IE_HT_OPERATION           61
+#define DOT11_IE_VHT_CAPABILITIES       191
+#define DOT11_IE_VHT_OPERATION          192
+#define DOT11_VHT_CAPABILITIES_LENGTH   12
 
 typedef struct _RTW_BSS
 {
@@ -223,6 +227,11 @@ typedef struct _RTW_ADAPTER
     BOOLEAN HtLink;
     UCHAR HtMcsMask;
     BOOLEAN HtShortGi;
+    UCHAR Bandwidth;
+    UCHAR LinkCenter;
+    UCHAR LinkBandwidth;
+    UCHAR VhtMaxMcs;
+    BOOLEAN VhtShortGi;
     UCHAR RxSplit[RTW_MAX_80211_FRAME + 32];
     ULONGLONG RssiReportTime;
     ULONGLONG LastBeaconTime;
@@ -347,7 +356,16 @@ RtwVifSetRates(
     _In_ PRTW_ADAPTER Adapter,
     _In_ ULONG RateMask,
     _In_ UCHAR HtMcsMask,
-    _In_ BOOLEAN HtShortGi);
+    _In_ BOOLEAN HtShortGi,
+    _In_ UCHAR VhtMaxMcs,
+    _In_ BOOLEAN VhtShortGi);
+
+NTSTATUS
+RtwSetChannelWidth(
+    _In_ PRTW_ADAPTER Adapter,
+    _In_ UCHAR Primary,
+    _In_ UCHAR Center,
+    _In_ UCHAR Bandwidth);
 
 VOID
 RtwWakeCommand(

@@ -71,12 +71,13 @@ RtwH2cRaInfo(
     ASSERT(Config != NULL);
     ASSERT(Config->RateId <= 0x1F);
     ASSERT(Config->Mask != 0);
+    ASSERT(Config->Bandwidth <= RTW_BW_80);
 
     RtlZeroMemory(Command, RTW_H2C_SIZE);
     Command[0] = RTW_H2C_RA_INFO;
     Command[1] = MacId;
     Command[2] = (UCHAR)(Config->RateId | (Config->ShortGi ? 0x80 : 0));
-    Command[3] = 0x40;
+    Command[3] = (UCHAR)(0x40 | Config->Bandwidth | (Config->Vht ? 0x10 : 0));
     Command[4] = (UCHAR)Config->Mask;
     Command[5] = (UCHAR)(Config->Mask >> 8);
     Command[6] = (UCHAR)(Config->Mask >> 16);
@@ -109,6 +110,9 @@ RtwRaConfigure(
     _In_ ULONG LegacyMask,
     _In_ UCHAR HtMcsMask,
     _In_ BOOLEAN HtShortGi,
+    _In_ UCHAR VhtMaxMcs,
+    _In_ BOOLEAN VhtShortGi,
+    _In_ UCHAR Bandwidth,
     _In_ BOOLEAN Band5G,
     _Out_ PRTW_RA_CONFIG Config)
 {
@@ -116,18 +120,33 @@ RtwRaConfigure(
     ULONG Mask;
 
     ASSERT(Config != NULL);
+    ASSERT(Bandwidth <= RTW_BW_80);
+    ASSERT(!VhtMaxMcs || (VhtMaxMcs >= 7 && VhtMaxMcs <= 9));
+    ASSERT(Bandwidth != RTW_BW_80 || VhtMaxMcs);
 
     RtlZeroMemory(Config, sizeof(*Config));
     if (Band5G)
         Legacy &= RTW_RA_MASK_OFDM;
 
-    if (HtMcsMask)
+    if (VhtMaxMcs && Band5G && HtMcsMask)
     {
+        Mask = (((1UL << (VhtMaxMcs + 1)) - 1) << RTW_RA_HT_SHIFT) | (Legacy & RTW_RA_MASK_OFDM_IN_VHT);
+        Config->RateId = RTW_RATEID_AC_1SS;
+        Config->HighestRate = (UCHAR)(RTW_RATE_VHT1SS_MCS0 + VhtMaxMcs);
+        Config->ShortGi = Bandwidth == RTW_BW_80 ? VhtShortGi : HtShortGi;
+        Config->Bandwidth = Bandwidth;
+        Config->Vht = TRUE;
+    }
+    else if (HtMcsMask)
+    {
+        ASSERT(Bandwidth != RTW_BW_80);
         Mask = ((ULONG)HtMcsMask << RTW_RA_HT_SHIFT) |
                (Legacy & (Band5G ? RTW_RA_MASK_OFDM_IN_HT_5G : RTW_RA_MASK_OFDM_IN_HT_2G | RTW_RA_MASK_CCK_IN_HT));
-        Config->RateId = Band5G ? RTW_RATEID_GN_N1SS : RTW_RATEID_BGN_20M_1SS;
+        Config->RateId = Band5G ? RTW_RATEID_GN_N1SS :
+                         Bandwidth == RTW_BW_40 ? RTW_RATEID_BGN_40M_1SS : RTW_RATEID_BGN_20M_1SS;
         Config->HighestRate = RTW_RATE_MCS7;
         Config->ShortGi = HtShortGi;
+        Config->Bandwidth = Bandwidth;
     }
     else if (Band5G)
     {

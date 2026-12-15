@@ -28,7 +28,12 @@
 #define RTW_ADDBA_REQUEST        0
 #define RTW_ADDBA_RESPONSE       1
 #define RTW_HT_CAP_SGI_20        0x0020
+#define RTW_HT_CAP_SGI_40        0x0040
+#define RTW_HT_CAP_WIDTH_40      0x0002
 #define RTW_HT_CAP_INFO          0x012C
+#define RTW_VHT_CAP_SGI_80       0x00000020
+#define RTW_VHT_CAP_INFO         0x03800120
+#define RTW_VHT_MCS_MAP          0xFFFE
 #define RTW_HT_AMPDU_PARAMS      0x13
 #define RTW_BA_BUFFER_SIZE       64
 #define RTW_SA_QUERY_REQUEST     0
@@ -241,17 +246,78 @@ RtwBssHt(
 }
 
 static
+VOID
+RtwBssWidth(
+    _In_ PRTW_BSS Bss,
+    _In_ PRTW_ADAPTER Adapter)
+{
+    const UCHAR* HtCap = RtwFindIe(Bss->Ies, Bss->IeLength, DOT11_IE_HT_CAPABILITIES);
+    const UCHAR* HtOp = RtwFindIe(Bss->Ies, Bss->IeLength, DOT11_IE_HT_OPERATION);
+    const UCHAR* VhtCap = RtwFindIe(Bss->Ies, Bss->IeLength, DOT11_IE_VHT_CAPABILITIES);
+    const UCHAR* VhtOp = RtwFindIe(Bss->Ies, Bss->IeLength, DOT11_IE_VHT_OPERATION);
+    UCHAR Primary = (UCHAR)Bss->Channel;
+    UCHAR Index;
+    USHORT HtInfo;
+    ULONG VhtInfo;
+    UCHAR Map;
+
+    Adapter->LinkCenter = Primary;
+    Adapter->LinkBandwidth = RTW_BW_20;
+    Adapter->VhtMaxMcs = 0;
+    Adapter->VhtShortGi = FALSE;
+    if (!Adapter->HtLink || !HtCap)
+        return;
+
+    HtInfo = (USHORT)(HtCap[2] | (HtCap[3] << 8));
+    if (Primary > 14 && VhtCap && VhtCap[1] >= DOT11_VHT_CAPABILITIES_LENGTH)
+    {
+        VhtInfo = VhtCap[2] | ((ULONG)VhtCap[3] << 8) | ((ULONG)VhtCap[4] << 16) | ((ULONG)VhtCap[5] << 24);
+        Map = VhtCap[6] & 3;
+        if (Map != 3)
+        {
+            Adapter->VhtMaxMcs = (UCHAR)(7 + Map);
+            Adapter->VhtShortGi = (VhtInfo & RTW_VHT_CAP_SGI_80) != 0;
+        }
+    }
+
+    if (Adapter->VhtMaxMcs && VhtOp && VhtOp[1] >= 3 && VhtOp[2] >= 1 &&
+        RtwChannelLayout(Primary, VhtOp[3], RTW_BW_80, &Index))
+    {
+        Adapter->LinkCenter = VhtOp[3];
+        Adapter->LinkBandwidth = RTW_BW_80;
+    }
+    else if (HtOp && HtOp[1] >= 2 && HtOp[2] == Primary && (HtOp[3] & 0x04) && (HtInfo & RTW_HT_CAP_WIDTH_40) &&
+             ((HtOp[3] & 3) == 1 || (HtOp[3] & 3) == 3))
+    {
+        UCHAR Center = (HtOp[3] & 3) == 1 ? (UCHAR)(Primary + 2) : (UCHAR)(Primary - 2);
+
+        if (RtwChannelLayout(Primary, Center, RTW_BW_40, &Index))
+        {
+            Adapter->LinkCenter = Center;
+            Adapter->LinkBandwidth = RTW_BW_40;
+        }
+    }
+    if (Adapter->LinkBandwidth == RTW_BW_40)
+        Adapter->HtShortGi = (HtInfo & RTW_HT_CAP_SGI_40) != 0;
+    ASSERT(Adapter->LinkBandwidth != RTW_BW_80 || Adapter->VhtMaxMcs);
+}
+
+static
 ULONG
 RtwAppendHt(
-    _Out_writes_bytes_(2 + DOT11_HT_CAPABILITIES_LENGTH + 9) PUCHAR Out)
+    _In_ PRTW_ADAPTER Adapter,
+    _Out_writes_bytes_(2 + DOT11_HT_CAPABILITIES_LENGTH + 9 + 2 + DOT11_VHT_CAPABILITIES_LENGTH) PUCHAR Out)
 {
     ULONG Length = 0;
+    USHORT HtInfo = RTW_HT_CAP_INFO;
 
+    if (Adapter->LinkBandwidth != RTW_BW_20)
+        HtInfo |= RTW_HT_CAP_WIDTH_40 | RTW_HT_CAP_SGI_40;
     Out[Length++] = DOT11_IE_HT_CAPABILITIES;
     Out[Length++] = DOT11_HT_CAPABILITIES_LENGTH;
     RtlZeroMemory(Out + Length, DOT11_HT_CAPABILITIES_LENGTH);
-    Out[Length + 0] = (UCHAR)RTW_HT_CAP_INFO;
-    Out[Length + 1] = (UCHAR)(RTW_HT_CAP_INFO >> 8);
+    Out[Length + 0] = (UCHAR)HtInfo;
+    Out[Length + 1] = (UCHAR)(HtInfo >> 8);
     Out[Length + 2] = RTW_HT_AMPDU_PARAMS;
     Out[Length + 3] = 0xFF;
     Out[Length + 15] = 0x01;
@@ -267,6 +333,22 @@ RtwAppendHt(
     Out[Length++] = 0x01;
     Out[Length++] = 0x00;
     ASSERT(Length == 2 + DOT11_HT_CAPABILITIES_LENGTH + 9);
+
+    if (Adapter->VhtMaxMcs)
+    {
+        Out[Length++] = DOT11_IE_VHT_CAPABILITIES;
+        Out[Length++] = DOT11_VHT_CAPABILITIES_LENGTH;
+        RtlZeroMemory(Out + Length, DOT11_VHT_CAPABILITIES_LENGTH);
+        Out[Length + 0] = (UCHAR)RTW_VHT_CAP_INFO;
+        Out[Length + 1] = (UCHAR)(RTW_VHT_CAP_INFO >> 8);
+        Out[Length + 2] = (UCHAR)(RTW_VHT_CAP_INFO >> 16);
+        Out[Length + 3] = (UCHAR)(RTW_VHT_CAP_INFO >> 24);
+        Out[Length + 4] = (UCHAR)RTW_VHT_MCS_MAP;
+        Out[Length + 5] = (UCHAR)(RTW_VHT_MCS_MAP >> 8);
+        Out[Length + 8] = (UCHAR)RTW_VHT_MCS_MAP;
+        Out[Length + 9] = (UCHAR)(RTW_VHT_MCS_MAP >> 8);
+        Length += DOT11_VHT_CAPABILITIES_LENGTH;
+    }
     return Length;
 }
 
@@ -1395,7 +1477,7 @@ RtwAssociate(
     _In_ PRTW_ADAPTER Adapter,
     _In_ PRTW_BSS Bss)
 {
-    UCHAR Frame[DOT11_HEADER_LENGTH + 4 + 2 + DOT11_SSID_MAX_LENGTH + 32 + 24 + 3 + 2 + DOT11_HT_CAPABILITIES_LENGTH + 9];
+    UCHAR Frame[DOT11_HEADER_LENGTH + 4 + 2 + DOT11_SSID_MAX_LENGTH + 32 + 24 + 3 + 2 + DOT11_HT_CAPABILITIES_LENGTH + 9 + 2 + DOT11_VHT_CAPABILITIES_LENGTH];
     ULONG Length, BodyStart, Attempt, Comebacks = 0;
     USHORT Capability;
     BOOLEAN Secure = Adapter->AuthAlgorithm == DOT11_AUTH_ALGO_RSNA_PSK ||
@@ -1425,7 +1507,16 @@ RtwAssociate(
         Adapter->HtLink = (!Secure || Adapter->UnicastCipher == DOT11_CIPHER_ALGO_CCMP) &&
                           RtwBssHt(Bss, &Adapter->HtMcsMask, &Adapter->HtShortGi);
         if (Adapter->HtLink)
-            Length += RtwAppendHt(Frame + Length);
+        {
+            RtwBssWidth(Bss, Adapter);
+            Length += RtwAppendHt(Adapter, Frame + Length);
+        }
+        else
+        {
+            Adapter->LinkCenter = (UCHAR)Bss->Channel;
+            Adapter->LinkBandwidth = RTW_BW_20;
+            Adapter->VhtMaxMcs = 0;
+        }
         if (Adapter->AuthAlgorithm == DOT11_AUTH_ALGO_WPA3_SAE && Adapter->SaeH2e)
         {
             Frame[Length++] = RTW_EID_RSNXE;
@@ -1706,8 +1797,15 @@ RtwDoConnect(
         DPRINT1("RTW8821CE: management frame protection %s\n", Adapter->PmfActive ? "active" : "off");
 
         RtwVifSetLink(Adapter, Bss->Bssid, TRUE, Adapter->AssociationId, Bss->BeaconPeriod);
-        RtwVifSetRates(Adapter, RtwBssRateMask(Bss), Adapter->HtLink ? Adapter->HtMcsMask : 0, Adapter->HtShortGi);
-        DPRINT1("RTW8821CE: HT %s, MCS 0x%02x\n", Adapter->HtLink ? "on" : "off", Adapter->HtMcsMask);
+        if (Adapter->LinkBandwidth != RTW_BW_20 &&
+            !NT_SUCCESS(RtwSetChannelWidth(Adapter, (UCHAR)Bss->Channel, Adapter->LinkCenter, Adapter->LinkBandwidth)))
+        {
+            Adapter->LinkBandwidth = RTW_BW_20;
+        }
+        RtwVifSetRates(Adapter, RtwBssRateMask(Bss), Adapter->HtLink ? Adapter->HtMcsMask : 0, Adapter->HtShortGi,
+                       Adapter->VhtMaxMcs, Adapter->VhtShortGi);
+        DPRINT1("RTW8821CE: HT %s, MCS 0x%02x, VHT MCS %u, width %u\n", Adapter->HtLink ? "on" : "off",
+                Adapter->HtMcsMask, Adapter->VhtMaxMcs, Adapter->LinkBandwidth);
         RtwSetRxFilter(Adapter, FALSE);
         RtwIndicateAssociationCompletion(Adapter, Bss->Bssid, DOT11_ASSOC_STATUS_SUCCESS);
         RtwReleaseHeldReceives(Adapter, TRUE);

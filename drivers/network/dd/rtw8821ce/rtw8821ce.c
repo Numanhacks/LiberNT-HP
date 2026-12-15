@@ -942,7 +942,33 @@ RtwSetChannel(
     KeWaitForSingleObject(&Adapter->TxLock, Executive, KernelMode, FALSE, NULL);
     RtwPhySetChannel(&Adapter->Io, &Adapter->Phy, Channel);
     Adapter->CurrentChannel = Channel;
+    Adapter->Bandwidth = RTW_BW_20;
     KeReleaseMutex(&Adapter->TxLock, FALSE);
+}
+
+NTSTATUS
+RtwSetChannelWidth(
+    _In_ PRTW_ADAPTER Adapter,
+    _In_ UCHAR Primary,
+    _In_ UCHAR Center,
+    _In_ UCHAR Bandwidth)
+{
+    UCHAR PrimaryIndex;
+
+    ASSERT(KeGetCurrentIrql() == PASSIVE_LEVEL);
+
+    if (!RtwIsValidChannel(Primary) || !RtwChannelLayout(Primary, Center, Bandwidth, &PrimaryIndex))
+    {
+        DPRINT1("RTW8821CE: channel %u center %u width %u is not supported\n", Primary, Center, Bandwidth);
+        return STATUS_NOT_SUPPORTED;
+    }
+    KeWaitForSingleObject(&Adapter->TxLock, Executive, KernelMode, FALSE, NULL);
+    RtwPhySetChannelWidth(&Adapter->Io, &Adapter->Phy, Primary, Center, Bandwidth, PrimaryIndex);
+    Adapter->CurrentChannel = Primary;
+    Adapter->Bandwidth = Bandwidth;
+    KeReleaseMutex(&Adapter->TxLock, FALSE);
+    DPRINT1("RTW8821CE: channel %u, %u MHz wide around %u\n", Primary, 20U << Bandwidth, Center);
+    return STATUS_SUCCESS;
 }
 
 VOID
@@ -978,7 +1004,7 @@ RtwTxFrame(
                 Adapter->ConnectedRssi, Adapter->CurrentChannel > 14, &Info);
     if (Adapter->RaActive)
         RtwTxUseFirmwareRate(Frame, Length, RtwFrameHeaderLength(Frame, Length), Management, RTW_STATION_MACID,
-                             Adapter->Ra.RateId, Adapter->Ra.HighestRate, &Info);
+                             Adapter->Ra.RateId, Adapter->Ra.HighestRate, Adapter->Ra.Bandwidth, &Info);
     for (Wait = 0; ; Wait++)
     {
         Status = RtwTxQueueFrame(&Adapter->Io, Ring, Frame, Length, &Info);
@@ -1036,7 +1062,9 @@ RtwVifSetRates(
     _In_ PRTW_ADAPTER Adapter,
     _In_ ULONG RateMask,
     _In_ UCHAR HtMcsMask,
-    _In_ BOOLEAN HtShortGi)
+    _In_ BOOLEAN HtShortGi,
+    _In_ UCHAR VhtMaxMcs,
+    _In_ BOOLEAN VhtShortGi)
 {
     UCHAR Command[RTW_H2C_SIZE];
     RTW_RA_CONFIG Ra;
@@ -1051,7 +1079,8 @@ RtwVifSetRates(
     KeWaitForSingleObject(&Adapter->TxLock, Executive, KernelMode, FALSE, NULL);
     Adapter->TxRateMask = RateMask;
     ASSERT(!Adapter->RaActive);
-    if (RtwRaConfigure(RateMask, HtMcsMask, HtShortGi, Adapter->CurrentChannel > 14, &Ra))
+    if (RtwRaConfigure(RateMask, HtMcsMask, HtShortGi, VhtMaxMcs, VhtShortGi, Adapter->Bandwidth,
+                       Adapter->CurrentChannel > 14, &Ra))
     {
         RtwH2cMediaStatus(Command, RTW_STATION_MACID, TRUE);
         Status = RtwH2cSend(&Adapter->Io, &Adapter->H2cNextBox, Command);
@@ -1071,8 +1100,8 @@ RtwVifSetRates(
             Adapter->RaActive = TRUE;
             Adapter->RssiReportTime = KeQueryInterruptTime();
         }
-        DPRINT1("RTW8821CE: firmware rates 0x%05lx id %u sgi %u, 0x%08lx\n",
-                Ra.Mask, Ra.RateId, Ra.ShortGi, Status);
+        DPRINT1("RTW8821CE: firmware rates 0x%05lx id %u sgi %u vht %u width %u, 0x%08lx\n",
+                Ra.Mask, Ra.RateId, Ra.ShortGi, Ra.Vht, Ra.Bandwidth, Status);
     }
     KeReleaseMutex(&Adapter->TxLock, FALSE);
 

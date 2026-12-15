@@ -91,6 +91,7 @@ typedef struct _RTW_TX_INFO
     UCHAR RateId;
     UCHAR MacId;
     BOOLEAN FirmwareRate;
+    UCHAR Bandwidth;
 } RTW_TX_INFO, *PRTW_TX_INFO;
 
 typedef const RTW_TX_INFO *PCRTW_TX_INFO;
@@ -177,6 +178,7 @@ RtwTxUseFirmwareRate(
     _In_ UCHAR MacId,
     _In_ UCHAR RateId,
     _In_ UCHAR HighestRate,
+    _In_ UCHAR Bandwidth,
     _Inout_ PRTW_TX_INFO Info);
 
 BOOLEAN

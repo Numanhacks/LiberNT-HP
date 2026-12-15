@@ -106,6 +106,19 @@
 #define RTW_RF18_RFSI_GT                0x00040000
 #define RTW_RF18_BW_MASK                0x00000C00
 #define RTW_RF18_BW_20M                 0x00000C00
+#define RTW_RF18_BW_40M                 0x00000800
+#define RTW_RF18_BW_80M                 0x00000400
+#define RTW_REG_RXSB                    0x0A00
+#define RTW_BW_20                       0
+#define RTW_BW_40                       1
+#define RTW_BW_80                       2
+#define RTW_SC_DONT_CARE                0
+#define RTW_SC_20_UPPER                 1
+#define RTW_SC_20_LOWER                 2
+#define RTW_SC_20_UPMOST                3
+#define RTW_SC_20_LOWEST                4
+#define RTW_SC_40_UPPER                 9
+#define RTW_SC_40_LOWER                 10
 
 #define RTW_EFUSE_PHYSICAL_SIZE         512
 #define RTW_EFUSE_PROTECT_SIZE          96
@@ -311,6 +324,22 @@ RtwPhySetChannel(
     _In_ PCRTW_IO Io,
     _In_ PCRTW_PHY_STATE State,
     _In_ UCHAR Channel);
+
+BOOLEAN
+RtwChannelLayout(
+    _In_ UCHAR Primary,
+    _In_ UCHAR Center,
+    _In_ UCHAR Bandwidth,
+    _Out_ PUCHAR PrimaryIndex);
+
+VOID
+RtwPhySetChannelWidth(
+    _In_ PCRTW_IO Io,
+    _In_ PCRTW_PHY_STATE State,
+    _In_ UCHAR Primary,
+    _In_ UCHAR Center,
+    _In_ UCHAR Bandwidth,
+    _In_ UCHAR PrimaryIndex);
 
 NTSTATUS
 RtwSetWlanOnlyAntenna(

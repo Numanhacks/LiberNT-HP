@@ -28,12 +28,15 @@
 #define RTW_RA_MASK_OFDM_IN_HT_2G       0x00000010UL
 #define RTW_RA_MASK_OFDM_IN_HT_5G       0x00000030UL
 #define RTW_RA_HT_SHIFT                 12
+#define RTW_RA_MASK_OFDM_IN_VHT         0x00000010UL
 
+#define RTW_RATEID_BGN_40M_1SS          1
 #define RTW_RATEID_BGN_20M_1SS          3
 #define RTW_RATEID_GN_N1SS              5
 #define RTW_RATEID_H2C_BG               6
 #define RTW_RATEID_H2C_G                7
 #define RTW_RATEID_H2C_B_20M            8
+#define RTW_RATEID_AC_1SS               10
 
 #define RTW_STATION_MACID               0
 
@@ -43,6 +46,8 @@ typedef struct _RTW_RA_CONFIG
     UCHAR RateId;
     UCHAR HighestRate;
     BOOLEAN ShortGi;
+    UCHAR Bandwidth;
+    BOOLEAN Vht;
 } RTW_RA_CONFIG, *PRTW_RA_CONFIG;
 
 NTSTATUS
@@ -74,5 +79,8 @@ RtwRaConfigure(
     _In_ ULONG LegacyMask,
     _In_ UCHAR HtMcsMask,
     _In_ BOOLEAN HtShortGi,
+    _In_ UCHAR VhtMaxMcs,
+    _In_ BOOLEAN VhtShortGi,
+    _In_ UCHAR Bandwidth,
     _In_ BOOLEAN Band5G,
     _Out_ PRTW_RA_CONFIG Config);

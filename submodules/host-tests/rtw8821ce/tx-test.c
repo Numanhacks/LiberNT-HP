@@ -193,7 +193,7 @@ TestDescriptor(void)
 {
     UCHAR Descriptor[RTW_TX_DESC_SIZE];
     UCHAR Frame[64];
-    RTW_TX_INFO Info = { RTW_QSEL_MGMT, RTW_RATE_CCK1, RTW_RATEID_B_20M, 0, FALSE };
+    RTW_TX_INFO Info = { RTW_QSEL_MGMT, RTW_RATE_CCK1, RTW_RATEID_B_20M, 0, FALSE, RTW_BW_20 };
     ULONG Word0;
 
     memset(Descriptor, 0xAA, sizeof(Descriptor));
@@ -239,7 +239,7 @@ static void
 TestQueueFrame(void)
 {
     RTW_TX_RING Ring;
-    RTW_TX_INFO Info = { RTW_QSEL_MGMT, RTW_RATE_CCK1, RTW_RATEID_B_20M, 0, FALSE };
+    RTW_TX_INFO Info = { RTW_QSEL_MGMT, RTW_RATE_CCK1, RTW_RATEID_B_20M, 0, FALSE, RTW_BW_20 };
     UCHAR Frame[RTW_TX_MAX_FRAME + 1];
     const UCHAR *Slot;
     ULONG Index;
@@ -307,7 +307,7 @@ static void
 TestReclaim(void)
 {
     RTW_TX_RING Ring;
-    RTW_TX_INFO Info = { RTW_QSEL_BE, RTW_RATE_OFDM24, RTW_RATEID_BG, 0, FALSE };
+    RTW_TX_INFO Info = { RTW_QSEL_BE, RTW_RATE_OFDM24, RTW_RATEID_BG, 0, FALSE, RTW_BW_20 };
     UCHAR Frame[64];
     ULONG Index;
 
@@ -571,7 +571,7 @@ TestFirmwareRate(void)
     RtwTxSelect(Frame, 40, 24, FALSE, 0xFFF, -50, FALSE, &Info);
     CHECK(!Info.FirmwareRate);
     CHECK(Info.MacId == 0);
-    RtwTxUseFirmwareRate(Frame, 40, 24, FALSE, 3, RTW_RATEID_BGN_TEST, RTW_RATE_MCS7, &Info);
+    RtwTxUseFirmwareRate(Frame, 40, 24, FALSE, 3, RTW_RATEID_BGN_TEST, RTW_RATE_MCS7, RTW_BW_80, &Info);
     CHECK(Info.FirmwareRate);
     CHECK(Info.MacId == 3);
     CHECK(Info.RateId == RTW_RATEID_BGN_TEST);
@@ -584,6 +584,7 @@ TestFirmwareRate(void)
     CHECK(!(Le32(Descriptor + 12) & RTW_TXD_W3_USE_RATE));
     CHECK(!(Le32(Descriptor + 12) & RTW_TXD_W3_DISDATAFB));
     CHECK((Le32(Descriptor + 16) & 0x7F) == RTW_RATE_MCS7);
+    CHECK(((Le32(Descriptor + 20) >> 5) & 3) == RTW_BW_80);
 
     RtwTxSelect(Frame, 40, 24, FALSE, 0xFFF, -50, FALSE, &Info);
     RtwTxBuildDescriptor(Descriptor, Frame, 40, &Info);
@@ -591,13 +592,13 @@ TestFirmwareRate(void)
     CHECK((Le32(Descriptor + 12) & RTW_TXD_W3_DISDATAFB) != 0);
 
     RtwTxSelect(Frame, 40, 24, TRUE, 0xFFF, -50, FALSE, &Info);
-    RtwTxUseFirmwareRate(Frame, 40, 24, TRUE, 0, RTW_RATEID_BGN_TEST, RTW_RATE_MCS7, &Info);
+    RtwTxUseFirmwareRate(Frame, 40, 24, TRUE, 0, RTW_RATEID_BGN_TEST, RTW_RATE_MCS7, RTW_BW_80, &Info);
     CHECK(!Info.FirmwareRate);
     CHECK(Info.Rate == RTW_RATE_CCK1);
 
     Frame[4] = 0x01;
     RtwTxSelect(Frame, 40, 24, FALSE, 0xFFF, -50, FALSE, &Info);
-    RtwTxUseFirmwareRate(Frame, 40, 24, FALSE, 0, RTW_RATEID_BGN_TEST, RTW_RATE_MCS7, &Info);
+    RtwTxUseFirmwareRate(Frame, 40, 24, FALSE, 0, RTW_RATEID_BGN_TEST, RTW_RATE_MCS7, RTW_BW_80, &Info);
     CHECK(!Info.FirmwareRate);
     Frame[4] = 0x02;
 
@@ -607,7 +608,7 @@ TestFirmwareRate(void)
     Frame[30] = 0x88;
     Frame[31] = 0x8E;
     RtwTxSelect(Frame, 40, 24, FALSE, 0xFFF, -50, FALSE, &Info);
-    RtwTxUseFirmwareRate(Frame, 40, 24, FALSE, 0, RTW_RATEID_BGN_TEST, RTW_RATE_MCS7, &Info);
+    RtwTxUseFirmwareRate(Frame, 40, 24, FALSE, 0, RTW_RATEID_BGN_TEST, RTW_RATE_MCS7, RTW_BW_80, &Info);
     CHECK(!Info.FirmwareRate);
     CHECK(Info.Rate <= RTW_RATE_OFDM54);
 }

@@ -127,7 +127,7 @@ static void
 TestEncode(void)
 {
     UCHAR Command[RTW_H2C_SIZE];
-    RTW_RA_CONFIG Ra = { 0x000FF015, RTW_RATEID_BGN_20M_1SS, RTW_RATE_MCS7, TRUE };
+    RTW_RA_CONFIG Ra = { 0x000FF015, RTW_RATEID_BGN_20M_1SS, RTW_RATE_MCS7, TRUE, RTW_BW_20, FALSE };
 
     RtwH2cMediaStatus(Command, 0, TRUE);
     CHECK(Command[0] == 0x01 && Command[1] == 0x01 && Command[2] == 0x00 && Command[3] == 0);
@@ -145,6 +145,11 @@ TestEncode(void)
     RtwH2cRaInfo(Command, 2, &Ra);
     CHECK(Command[1] == 2 && Command[2] == 5);
 
+    Ra.Bandwidth = RTW_BW_80;
+    Ra.Vht = TRUE;
+    RtwH2cRaInfo(Command, 0, &Ra);
+    CHECK(Command[3] == (0x40 | 0x10 | 2));
+
     RtwH2cRssi(Command, 0, -56);
     CHECK(Command[0] == 0x42 && Command[1] == 0 && Command[2] == 0 && Command[3] == 44);
     RtwH2cRssi(Command, 0, -120);
@@ -159,40 +164,62 @@ TestConfigure(void)
 {
     RTW_RA_CONFIG Ra;
 
-    CHECK(RtwRaConfigure(0xFFF, 0xFF, TRUE, FALSE, &Ra));
+    CHECK(RtwRaConfigure(0xFFF, 0xFF, TRUE, 0, FALSE, RTW_BW_20, FALSE, &Ra));
     CHECK(Ra.Mask == 0x000FF015);
     CHECK(Ra.RateId == RTW_RATEID_BGN_20M_1SS);
     CHECK(Ra.HighestRate == RTW_RATE_MCS7);
     CHECK(Ra.ShortGi);
 
-    CHECK(RtwRaConfigure(0xFF0, 0xFF, FALSE, FALSE, &Ra));
+    CHECK(RtwRaConfigure(0xFF0, 0xFF, FALSE, 0, FALSE, RTW_BW_20, FALSE, &Ra));
     CHECK(Ra.Mask == 0x000FF010);
     CHECK(!Ra.ShortGi);
 
-    CHECK(RtwRaConfigure(0xFF0, 0xFF, TRUE, TRUE, &Ra));
+    CHECK(RtwRaConfigure(0xFF0, 0xFF, TRUE, 0, FALSE, RTW_BW_20, TRUE, &Ra));
     CHECK(Ra.Mask == 0x000FF030);
     CHECK(Ra.RateId == RTW_RATEID_GN_N1SS);
 
-    CHECK(RtwRaConfigure(0xFFF, 0xFF, TRUE, TRUE, &Ra));
+    CHECK(RtwRaConfigure(0xFFF, 0xFF, TRUE, 0, FALSE, RTW_BW_20, TRUE, &Ra));
     CHECK(!(Ra.Mask & 0xF));
 
-    CHECK(RtwRaConfigure(0xFFF, 0x00, TRUE, FALSE, &Ra));
+    CHECK(RtwRaConfigure(0xFFF, 0x00, TRUE, 0, FALSE, RTW_BW_20, FALSE, &Ra));
     CHECK(Ra.Mask == 0x00000FF5);
     CHECK(Ra.RateId == 6);
     CHECK(Ra.HighestRate == RTW_RATE_OFDM54);
     CHECK(!Ra.ShortGi);
 
-    CHECK(RtwRaConfigure(0x00F, 0x00, FALSE, FALSE, &Ra));
+    CHECK(RtwRaConfigure(0x00F, 0x00, FALSE, 0, FALSE, RTW_BW_20, FALSE, &Ra));
     CHECK(Ra.Mask == 0x0000000F);
     CHECK(Ra.RateId == 8);
     CHECK(Ra.HighestRate == RTW_RATE_CCK11);
 
-    CHECK(RtwRaConfigure(0xFF0, 0x00, FALSE, TRUE, &Ra));
+    CHECK(RtwRaConfigure(0xFF0, 0x00, FALSE, 0, FALSE, RTW_BW_20, TRUE, &Ra));
     CHECK(Ra.Mask == 0x00000FF0);
     CHECK(Ra.RateId == 7);
 
-    CHECK(!RtwRaConfigure(0x00F, 0x00, FALSE, TRUE, &Ra));
-    CHECK(!RtwRaConfigure(0x000, 0x00, FALSE, FALSE, &Ra));
+    CHECK(!RtwRaConfigure(0x00F, 0x00, FALSE, 0, FALSE, RTW_BW_20, TRUE, &Ra));
+    CHECK(!RtwRaConfigure(0x000, 0x00, FALSE, 0, FALSE, RTW_BW_20, FALSE, &Ra));
+
+    CHECK(RtwRaConfigure(0xFFF, 0xFF, TRUE, 0, FALSE, RTW_BW_40, FALSE, &Ra));
+    CHECK(Ra.RateId == RTW_RATEID_BGN_40M_1SS);
+    CHECK(Ra.Bandwidth == RTW_BW_40);
+    CHECK(!Ra.Vht);
+
+    CHECK(RtwRaConfigure(0xFF0, 0xFF, FALSE, 9, TRUE, RTW_BW_80, TRUE, &Ra));
+    CHECK(Ra.Mask == 0x003FF010);
+    CHECK(Ra.RateId == RTW_RATEID_AC_1SS);
+    CHECK(Ra.HighestRate == RTW_RATE_VHT1SS_MCS9);
+    CHECK(Ra.ShortGi);
+    CHECK(Ra.Bandwidth == RTW_BW_80);
+    CHECK(Ra.Vht);
+
+    CHECK(RtwRaConfigure(0xFF0, 0xFF, TRUE, 7, FALSE, RTW_BW_40, TRUE, &Ra));
+    CHECK(Ra.Mask == 0x000FF010);
+    CHECK(Ra.HighestRate == RTW_RATE_VHT1SS_MCS0 + 7);
+    CHECK(Ra.ShortGi);
+
+    CHECK(RtwRaConfigure(0xFFF, 0xFF, TRUE, 9, TRUE, RTW_BW_20, FALSE, &Ra));
+    CHECK(!Ra.Vht);
+    CHECK(Ra.RateId == RTW_RATEID_BGN_20M_1SS);
 }
 
 int

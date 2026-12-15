@@ -748,6 +748,70 @@ PrepareChannelState(PRTW_PHY_STATE State, BOOLEAN Btg, UCHAR Swing)
 }
 
 static void
+TestChannelWidth(void)
+{
+    RTW_PHY_STATE State;
+    UCHAR Index;
+
+    CHECK(RtwChannelLayout(6, 6, RTW_BW_20, &Index) && Index == RTW_SC_DONT_CARE);
+    CHECK(!RtwChannelLayout(6, 8, RTW_BW_20, &Index));
+    CHECK(RtwChannelLayout(1, 3, RTW_BW_40, &Index) && Index == RTW_SC_20_LOWER);
+    CHECK(RtwChannelLayout(40, 38, RTW_BW_40, &Index) && Index == RTW_SC_20_UPPER);
+    CHECK(!RtwChannelLayout(3, 1, RTW_BW_40, &Index));
+    CHECK(!RtwChannelLayout(36, 42, RTW_BW_40, &Index));
+    CHECK(RtwChannelLayout(36, 42, RTW_BW_80, &Index) && Index == RTW_SC_20_LOWEST);
+    CHECK(RtwChannelLayout(40, 42, RTW_BW_80, &Index) && Index == RTW_SC_20_LOWER);
+    CHECK(RtwChannelLayout(44, 42, RTW_BW_80, &Index) && Index == RTW_SC_20_UPPER);
+    CHECK(RtwChannelLayout(48, 42, RTW_BW_80, &Index) && Index == RTW_SC_20_UPMOST);
+    CHECK(RtwChannelLayout(161, 155, RTW_BW_80, &Index) && Index == RTW_SC_20_UPMOST);
+    CHECK(!RtwChannelLayout(36, 40, RTW_BW_80, &Index));
+    CHECK(!RtwChannelLayout(6, 8, RTW_BW_80, &Index));
+    CHECK(!RtwChannelLayout(6, 6, 3, &Index));
+
+    Reset();
+    PrepareChannelState(&State, FALSE, 0);
+    RtwPhySetChannelWidth(&FakeIo, &State, 36, 42, RTW_BW_80, RTW_SC_20_LOWEST);
+    CHECK(Fake.Rf[RTW_RF_CHANNEL] == (RTW_RF18_BAND_5G | RTW_RF18_BW_80M | 42));
+    CHECK(Reg32(RTW_REG_ADCCLK) == 0x40040012);
+    CHECK(Fake.Regs[RTW_REG_DATA_SC] == (RTW_SC_20_LOWEST | (RTW_SC_40_LOWER << 4)));
+    CHECK((Reg32(RTW_REG_WMAC_TRXPTCL_CTL) & 0x180) == 0x100);
+    CHECK(((Reg32(RTW_REG_ACBBRXFIR) >> 28) & 3) == 1);
+    CHECK(!(Reg32(RTW_REG_TXDFIR) & 0x80000000));
+    CHECK(Reg32(RTW_REG_CHFIR) & 0x80000000);
+    CHECK(((Reg32(RTW_REG_CLKTRK) >> 17) & 0xFFF) == 0x494);
+
+    RtwPhySetChannelWidth(&FakeIo, &State, 48, 42, RTW_BW_80, RTW_SC_20_UPMOST);
+    CHECK(Fake.Regs[RTW_REG_DATA_SC] == (RTW_SC_20_UPMOST | (RTW_SC_40_UPPER << 4)));
+    CHECK((Reg32(RTW_REG_ADCCLK) & 0xFF) == ((RTW_SC_20_UPMOST << 2) | RTW_BW_80));
+
+    Reset();
+    PrepareChannelState(&State, FALSE, 0);
+    SetReg32(RTW_REG_RXSB, 0x10);
+    RtwPhySetChannelWidth(&FakeIo, &State, 1, 3, RTW_BW_40, RTW_SC_20_LOWER);
+    CHECK((Fake.Rf[RTW_RF_CHANNEL] & (RTW_RF18_BW_MASK | RTW_RF18_CHANNEL_MASK | RTW_RF18_BAND_MASK)) == (RTW_RF18_BW_40M | 3));
+    CHECK(Reg32(RTW_REG_ADCCLK) == 0x20020009);
+    CHECK(!(Reg32(RTW_REG_RXSB) & 0x10));
+    CHECK(Fake.Regs[RTW_REG_DATA_SC] == RTW_SC_20_LOWER);
+    CHECK((Reg32(RTW_REG_WMAC_TRXPTCL_CTL) & 0x180) == 0x080);
+    CHECK(((Reg32(RTW_REG_ACBBRXFIR) >> 28) & 3) == 2);
+    CHECK(!(Reg32(RTW_REG_TXDFIR) & 0x80000000));
+    CHECK(!(Reg32(RTW_REG_CHFIR) & 0x80000000));
+    CHECK(Reg32(RTW_REG_TXSF2) == 0x11111111);
+
+    RtwPhySetChannelWidth(&FakeIo, &State, 40, 38, RTW_BW_40, RTW_SC_20_UPPER);
+    CHECK(Reg32(RTW_REG_RXSB) & 0x10);
+    CHECK(Fake.Regs[RTW_REG_DATA_SC] == RTW_SC_20_UPPER);
+    CHECK((Fake.Rf[RTW_RF_CHANNEL] & RTW_RF18_CHANNEL_MASK) == 38);
+
+    RtwPhySetChannel(&FakeIo, &State, 6);
+    CHECK(Reg32(RTW_REG_ADCCLK) == 0x30030000);
+    CHECK(Fake.Regs[RTW_REG_DATA_SC] == 0);
+    CHECK(!(Reg32(RTW_REG_WMAC_TRXPTCL_CTL) & 0x180));
+    CHECK((Fake.Rf[RTW_RF_CHANNEL] & RTW_RF18_BW_MASK) == RTW_RF18_BW_20M);
+    CHECK(Reg32(RTW_REG_TXDFIR) & 0x80000000);
+}
+
+static void
 TestSetChannel(void)
 {
     RTW_PHY_STATE State;
@@ -1452,6 +1516,7 @@ main(void)
     TestRfAccess();
     TestMacInit();
     TestSetChannel();
+    TestChannelWidth();
     TestAntenna();
     TestPhySetParam();
     TestPciSetupRings();

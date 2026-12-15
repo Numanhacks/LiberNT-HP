@@ -77,6 +77,7 @@ RtwTxBuildDescriptor(
     if (!Info->FirmwareRate)
         RtwTxPutLe32(Descriptor + 12, RTW_TXD_W3_USE_RATE | RTW_TXD_W3_DISDATAFB);
     RtwTxPutLe32(Descriptor + 16, Info->Rate);
+    RtwTxPutLe32(Descriptor + 20, (ULONG)(Info->Bandwidth & 3) << 5);
     RtwTxPutLe32(Descriptor + 32, RTW_TXD_W8_EN_HWSEQ);
 
     for (Index = 0; Index < RTW_TXD_CHECKSUM_WORDS; Index++)
@@ -322,6 +323,7 @@ RtwTxSelect(
     EffectiveMask = Band5G ? (RateMask & ~0xFUL) : RateMask;
     Info->MacId = 0;
     Info->FirmwareRate = FALSE;
+    Info->Bandwidth = RTW_BW_20;
     Info->Qsel = Management ? RTW_QSEL_MGMT : RTW_QSEL_BE;
     if (Management || (Frame[4] & 1) || !EffectiveMask || RtwTxIsEapol(Frame, Length, HeaderLength))
     {
@@ -368,6 +370,7 @@ RtwTxUseFirmwareRate(
     _In_ UCHAR MacId,
     _In_ UCHAR RateId,
     _In_ UCHAR HighestRate,
+    _In_ UCHAR Bandwidth,
     _Inout_ PRTW_TX_INFO Info)
 {
     ASSERT(Frame != NULL);
@@ -376,6 +379,7 @@ RtwTxUseFirmwareRate(
     ASSERT(RateId <= 0x1F);
     ASSERT(HighestRate <= RTW_RATE_VHT1SS_MCS9);
     ASSERT(!Info->FirmwareRate);
+    ASSERT(Bandwidth <= RTW_BW_80);
 
     if (Management || (Frame[4] & 1) || RtwTxIsEapol(Frame, Length, HeaderLength))
         return;
@@ -383,6 +387,7 @@ RtwTxUseFirmwareRate(
     Info->RateId = RateId;
     Info->Rate = HighestRate;
     Info->FirmwareRate = TRUE;
+    Info->Bandwidth = Bandwidth;
 }
 
 BOOLEAN
