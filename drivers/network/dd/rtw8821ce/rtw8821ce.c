@@ -296,6 +296,14 @@ RtwAllocateDma(
     Adapter->DataRing.Slots = RTW_TX_DATA_SLOTS;
     RtwTxInitRing(&Adapter->DataRing, RTW_REG_PCI_TXBD_IDX_BEQ);
     Adapter->Queues.TxRings[RtwTxQueueBe] = Adapter->DataRing.Ring;
+
+    Adapter->H2cRing.Ring = Adapter->Queues.TxRings[RtwTxQueueH2c];
+    ASSERT(Adapter->H2cRing.Ring.Length / RTW_TX_BD_SLOT_SIZE >= RTW_TX_H2C_SLOTS);
+    Adapter->H2cRing.Ring.Length = RTW_TX_H2C_SLOTS * RTW_TX_BD_SLOT_SIZE;
+    Adapter->H2cRing.Buffers = &Adapter->TxBuffers[RTW_TX_MGMT_SLOTS + RTW_TX_DATA_SLOTS];
+    Adapter->H2cRing.Slots = RTW_TX_H2C_SLOTS;
+    RtwTxInitRing(&Adapter->H2cRing, RTW_REG_PCI_TXBD_IDX_H2CQ);
+    Adapter->Queues.TxRings[RtwTxQueueH2c] = Adapter->H2cRing.Ring;
     return NDIS_STATUS_SUCCESS;
 }
 
@@ -483,6 +491,64 @@ RtwStartRadio(
 }
 
 static
+NTSTATUS
+RtwSendH2cPacketLocked(
+    _In_ PRTW_ADAPTER Adapter,
+    _In_reads_bytes_(RTW_H2C_PACKET_SIZE) const UCHAR *Packet);
+
+VOID
+RtwInstallHwKey(
+    _In_ PRTW_ADAPTER Adapter,
+    _In_ ULONG Entry,
+    _In_ UCHAR KeyId,
+    _In_ BOOLEAN Group,
+    _In_reads_bytes_(6) const UCHAR *Address,
+    _In_reads_bytes_(16) const UCHAR *Key)
+{
+    ASSERT(KeGetCurrentIrql() == PASSIVE_LEVEL);
+    ASSERT(Entry < RTW_CAM_ENTRIES);
+
+    KeWaitForSingleObject(&Adapter->TxLock, Executive, KernelMode, FALSE, NULL);
+    if (Adapter->PowerOn)
+        RtwSecWriteKey(&Adapter->Io, Entry, KeyId, Group, Address, Key);
+    KeReleaseMutex(&Adapter->TxLock, FALSE);
+}
+
+VOID
+RtwRemoveHwKey(
+    _In_ PRTW_ADAPTER Adapter,
+    _In_ ULONG Entry)
+{
+    ASSERT(KeGetCurrentIrql() == PASSIVE_LEVEL);
+    ASSERT(Entry < RTW_CAM_ENTRIES);
+
+    KeWaitForSingleObject(&Adapter->TxLock, Executive, KernelMode, FALSE, NULL);
+    if (Adapter->PowerOn)
+        RtwSecClearKey(&Adapter->Io, Entry);
+    KeReleaseMutex(&Adapter->TxLock, FALSE);
+}
+
+static
+VOID
+RtwSendChipInfo(
+    _In_ PRTW_ADAPTER Adapter)
+{
+    UCHAR Packet[RTW_H2C_PACKET_SIZE];
+    NTSTATUS General, Phydm;
+
+    ASSERT(KeGetCurrentIrql() == PASSIVE_LEVEL);
+
+    KeWaitForSingleObject(&Adapter->TxLock, Executive, KernelMode, FALSE, NULL);
+    RtwH2cGeneralInfo(Packet, Adapter->H2cSequence, RTW_FW_TXBUF_PAGE - RTW_RSVD_BOUNDARY);
+    General = RtwSendH2cPacketLocked(Adapter, Packet);
+    RtwH2cPhydmInfo(Packet, Adapter->H2cSequence, Adapter->Phy.Efuse.RfeOption, RTW_FW_RF_1T1R,
+                    Adapter->Chip.CutVersion, 1, 1);
+    Phydm = RtwSendH2cPacketLocked(Adapter, Packet);
+    KeReleaseMutex(&Adapter->TxLock, FALSE);
+    DPRINT1("RTW8821CE: chip info to firmware 0x%08lx 0x%08lx\n", General, Phydm);
+}
+
+static
 NDIS_STATUS
 RtwBringUp(
     _Inout_ PRTW_ADAPTER Adapter)
@@ -533,6 +599,10 @@ RtwBringUp(
         Status = RtwStartRadio(Adapter);
     if (!NT_SUCCESS(Status))
         return NDIS_STATUS_HARD_ERRORS;
+    RtwSendChipInfo(Adapter);
+    KeWaitForSingleObject(&Adapter->TxLock, Executive, KernelMode, FALSE, NULL);
+    RtwSecEnableRx(&Adapter->Io);
+    KeReleaseMutex(&Adapter->TxLock, FALSE);
     return NDIS_STATUS_SUCCESS;
 }
 
@@ -571,9 +641,14 @@ RtwRxDeliver(
     Adapter->RxFrames++;
     if (Frame->CrcError)
         Adapter->RxCrcErrors++;
+    if (Frame->HwDecrypted && Frame->IcvError)
+    {
+        Adapter->RxError++;
+        return;
+    }
     Power = RtwRxPower(Frame, Adapter->Phy.Efuse.RfeOption);
     RtlCopyMemory(Adapter->RxFrame, Frame->Frame, Frame->Length);
-    RtwHandleWifiFrame(Adapter, Adapter->RxFrame, Frame->Length, Frame->CrcError,
+    RtwHandleWifiFrame(Adapter, Adapter->RxFrame, Frame->Length, Frame->CrcError, Frame->HwDecrypted,
                        Power == RTW_POWER_UNKNOWN ? RTW_DEFAULT_RSSI : Power, Frame->Rate);
 }
 
@@ -664,6 +739,8 @@ RtwWorkerThread(
         if (Adapter->WorkerStop)
             break;
         RtwServiceHardware(Adapter);
+        RtwReorderService(Adapter);
+        RtwFlushReceives(Adapter);
         RtwReportSignal(Adapter);
     }
 
@@ -874,6 +951,7 @@ RtwHardwareStart(
         return NDIS_STATUS_RESOURCES;
     }
     ZwClose(Thread);
+    KeSetPriorityThread(Adapter->WorkerThread, LOW_REALTIME_PRIORITY);
 
     Status = RtwRegisterInterrupt(Adapter);
     if (Status != NDIS_STATUS_SUCCESS)
@@ -944,6 +1022,63 @@ RtwSetChannel(
     Adapter->CurrentChannel = Channel;
     Adapter->Bandwidth = RTW_BW_20;
     KeReleaseMutex(&Adapter->TxLock, FALSE);
+}
+
+static
+NTSTATUS
+RtwSendH2cPacketLocked(
+    _In_ PRTW_ADAPTER Adapter,
+    _In_reads_bytes_(RTW_H2C_PACKET_SIZE) const UCHAR *Packet)
+{
+    NTSTATUS Status;
+
+    ASSERT(KeGetCurrentIrql() == PASSIVE_LEVEL);
+    ASSERT(KeReadStateMutex(&Adapter->TxLock) <= 0);
+
+    Status = RtwTxQueueCommand(&Adapter->Io, &Adapter->H2cRing, Packet, RTW_H2C_PACKET_SIZE);
+    if (NT_SUCCESS(Status))
+        Adapter->H2cSequence++;
+    return Status;
+}
+
+VOID
+RtwRunCalibration(
+    _In_ PRTW_ADAPTER Adapter,
+    _In_ BOOLEAN Associated)
+{
+    UCHAR Packet[RTW_H2C_PACKET_SIZE];
+    NTSTATUS Status;
+    ULONG Poll;
+    ULONG Done = 0;
+
+    ASSERT(KeGetCurrentIrql() == PASSIVE_LEVEL);
+
+    KeWaitForSingleObject(&Adapter->TxLock, Executive, KernelMode, FALSE, NULL);
+    RtwH2cIqk(Packet, Adapter->H2cSequence, FALSE, Associated);
+    Status = RtwSendH2cPacketLocked(Adapter, Packet);
+    KeReleaseMutex(&Adapter->TxLock, FALSE);
+    if (!NT_SUCCESS(Status))
+    {
+        DPRINT1("RTW8821CE: calibration request failed, 0x%08lx\n", Status);
+        return;
+    }
+
+    for (Poll = 0; Poll < RTW_IQK_POLLS && !Adapter->Halting; Poll++)
+    {
+        KeWaitForSingleObject(&Adapter->TxLock, Executive, KernelMode, FALSE, NULL);
+        Done = RtwReadRf(&Adapter->Io, RTW_RF_DTXLOK, RTW_RF_MASK);
+        KeReleaseMutex(&Adapter->TxLock, FALSE);
+        if (Done == RTW_IQK_DONE)
+            break;
+        RtwSleep(RTW_IQK_POLL_MS);
+    }
+    KeWaitForSingleObject(&Adapter->TxLock, Executive, KernelMode, FALSE, NULL);
+    RtwWriteRf(&Adapter->Io, RTW_RF_DTXLOK, RTW_RF_MASK, 0);
+    KeReleaseMutex(&Adapter->TxLock, FALSE);
+    DPRINT1("RTW8821CE: calibration %s after %lu polls, reload %u, fail mask 0x%02lx\n",
+            Done == RTW_IQK_DONE ? "done" : "timed out", Poll,
+            (Adapter->Io.Read32(Adapter->Io.Context, RTW_REG_IQKFAILMSK) >> 16) & 1,
+            Adapter->Io.Read32(Adapter->Io.Context, RTW_REG_IQKFAILMSK) & 0xFF);
 }
 
 NTSTATUS

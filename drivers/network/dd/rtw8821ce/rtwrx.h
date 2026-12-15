@@ -9,7 +9,7 @@
 
 #include "rtwfw.h"
 
-#define RTW_RX_RING_SIZE                32
+#define RTW_RX_RING_SIZE                256
 #define RTW_RX_BUFFER_SIZE              (11454 + 24)
 #define RTW_RX_DESC_SIZE                24
 #define RTW_RX_TAG_MAX                  8192
@@ -27,6 +27,9 @@
 #define RTW_RXD_W0_SHIFT_SHIFT          24
 #define RTW_RXD_W0_SHIFT_MASK           0x3
 #define RTW_RXD_W0_PHYST                0x04000000
+#define RTW_RXD_W0_SWDEC                0x08000000
+#define RTW_RXD_W0_ENC_SHIFT            20
+#define RTW_RXD_W0_ENC_MASK             0x7
 #define RTW_RXD_W2_C2H                  0x10000000
 #define RTW_RXD_W3_RATE_MASK            0x7F
 
@@ -54,6 +57,7 @@ typedef struct _RTW_RX_FRAME
     UCHAR Rate;
     BOOLEAN CrcError;
     BOOLEAN IcvError;
+    BOOLEAN HwDecrypted;
     BOOLEAN C2h;
 } RTW_RX_FRAME, *PRTW_RX_FRAME;
 

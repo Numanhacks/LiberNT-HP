@@ -27,6 +27,8 @@
 #define RTW_ACTION_BLOCK_ACK     3
 #define RTW_ADDBA_REQUEST        0
 #define RTW_ADDBA_RESPONSE       1
+#define RTW_DELBA                2
+#define RTW_DELBA_INITIATOR      0x0800
 #define RTW_HT_CAP_SGI_20        0x0020
 #define RTW_HT_CAP_SGI_40        0x0040
 #define RTW_HT_CAP_WIDTH_40      0x0002
@@ -759,7 +761,20 @@ RtwMlmeReceive(
                 Response[ResponseLength++] = Body[6];
                 ASSERT(ResponseLength == sizeof(Response));
                 RtwSendManagement(Adapter, Response, ResponseLength);
+                RtwReorderAddBa(Adapter, (UCHAR)((Parameters >> 2) & 0xF), (USHORT)((Body[7] | (Body[8] << 8)) >> 4), Buffers);
                 DPRINT1("RTW8821CE: accepted block ack TID %u, %u buffers\n", (Parameters >> 2) & 0xF, Buffers);
+                break;
+            }
+            if (Length >= DOT11_HEADER_LENGTH + 6 &&
+                Body[0] == RTW_ACTION_BLOCK_ACK && Body[1] == RTW_DELBA &&
+                (!Pmf || Protected) &&
+                RtlEqualMemory(Frame + 10, Adapter->ConnectedBssid, RTW_ADDRESS_LENGTH))
+            {
+                USHORT Parameters = (USHORT)(Body[2] | (Body[3] << 8));
+
+                if (Parameters & RTW_DELBA_INITIATOR)
+                    RtwReorderDelBa(Adapter, (UCHAR)(Parameters >> 12));
+                DPRINT1("RTW8821CE: block ack TID %u ended\n", Parameters >> 12);
                 break;
             }
             if (Length >= DOT11_HEADER_LENGTH + 4 &&
@@ -858,6 +873,8 @@ RtwReceiveData(
     _In_ LONG Rssi,
     _In_ ULONG Rate)
 {
+    LONG Indicated;
+    ULONG Pending;
     PNET_BUFFER_LIST Nbl;
     PRTW_RX_PACKET Packet;
     UCHAR Subtype;
@@ -937,14 +954,60 @@ RtwReceiveData(
             RtwFreeRxNbl(Nbl);
         return;
     }
+    ASSERT((Adapter->RxPendingHead == NULL) == (Adapter->RxPendingTail == NULL));
+    ASSERT((Adapter->RxPendingHead == NULL) == (Adapter->RxPendingCount == 0));
+    NET_BUFFER_LIST_NEXT_NBL(Nbl) = NULL;
+    if (Adapter->RxPendingTail)
+        NET_BUFFER_LIST_NEXT_NBL(Adapter->RxPendingTail) = Nbl;
+    else
+        Adapter->RxPendingHead = Nbl;
+    Adapter->RxPendingTail = Nbl;
+    Pending = ++Adapter->RxPendingCount;
     NdisReleaseSpinLock(&Adapter->Lock);
 
-    InterlockedIncrement(&Adapter->RxIndicated);
-    NdisMIndicateReceiveNetBufferLists(Adapter->MiniportAdapterHandle,
-                                       Nbl,
-                                       NDIS_DEFAULT_PORT_NUMBER,
-                                       1,
-                                       KeGetCurrentIrql() >= DISPATCH_LEVEL ? NDIS_RECEIVE_FLAGS_DISPATCH_LEVEL : 0);
+    Indicated = InterlockedIncrement(&Adapter->RxIndicated);
+    ASSERT(Indicated > 0);
+    if (Pending >= RTW_RX_INDICATE_BATCH)
+        RtwFlushReceives(Adapter);
+}
+
+VOID
+RtwFlushReceives(
+    _In_ PRTW_ADAPTER Adapter)
+{
+    PNET_BUFFER_LIST Head, Nbl, Next;
+    LONG Remaining;
+    ULONG Count;
+
+    NdisAcquireSpinLock(&Adapter->Lock);
+    Head = Adapter->RxPendingHead;
+    Count = Adapter->RxPendingCount;
+    Adapter->RxPendingHead = NULL;
+    Adapter->RxPendingTail = NULL;
+    Adapter->RxPendingCount = 0;
+    NdisReleaseSpinLock(&Adapter->Lock);
+
+    ASSERT((Head == NULL) == (Count == 0));
+    if (!Head)
+        return;
+
+    if (Adapter->DataPathRunning && !Adapter->Halting)
+    {
+        NdisMIndicateReceiveNetBufferLists(Adapter->MiniportAdapterHandle,
+                                           Head,
+                                           NDIS_DEFAULT_PORT_NUMBER,
+                                           Count,
+                                           KeGetCurrentIrql() >= DISPATCH_LEVEL ? NDIS_RECEIVE_FLAGS_DISPATCH_LEVEL : 0);
+        return;
+    }
+
+    for (Nbl = Head; Nbl; Nbl = Next)
+    {
+        Next = NET_BUFFER_LIST_NEXT_NBL(Nbl);
+        RtwFreeRxNbl(Nbl);
+        Remaining = InterlockedDecrement(&Adapter->RxIndicated);
+        ASSERT(Remaining >= 0);
+    }
 }
 
 VOID
@@ -1711,6 +1774,7 @@ RtwLeave(
     Adapter->SaQueryPending = FALSE;
     NdisReleaseSpinLock(&Adapter->Lock);
 
+    RtwReorderReset(Adapter);
     RtwClearKeys(Adapter);
     RtwVifSetLink(Adapter, NULL, FALSE, 0, 0);
     RtwSetRxFilter(Adapter, TRUE);
@@ -1802,6 +1866,7 @@ RtwDoConnect(
         {
             Adapter->LinkBandwidth = RTW_BW_20;
         }
+        RtwRunCalibration(Adapter, TRUE);
         RtwVifSetRates(Adapter, RtwBssRateMask(Bss), Adapter->HtLink ? Adapter->HtMcsMask : 0, Adapter->HtShortGi,
                        Adapter->VhtMaxMcs, Adapter->VhtShortGi);
         DPRINT1("RTW8821CE: HT %s, MCS 0x%02x, VHT MCS %u, width %u\n", Adapter->HtLink ? "on" : "off",

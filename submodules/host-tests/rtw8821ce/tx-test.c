@@ -613,6 +613,43 @@ TestFirmwareRate(void)
     CHECK(Info.Rate <= RTW_RATE_OFDM54);
 }
 
+static void
+TestQueueCommand(void)
+{
+    RTW_TX_RING Ring;
+    UCHAR Packet[32];
+    const UCHAR *Descriptor = BufferMemory[0];
+    ULONG Index;
+
+    Reset();
+    PrepareRing(&Ring, RTW_REG_PCI_TXBD_IDX_H2CQ);
+    for (Index = 0; Index < sizeof(Packet); Index++)
+        Packet[Index] = (UCHAR)(0xA0 + Index);
+    memset(BufferMemory[0], 0xEE, RTW_TX_DESC_SIZE);
+
+    CHECK(RtwTxQueueCommand(&FakeIo, &Ring, Packet, sizeof(Packet)) == STATUS_SUCCESS);
+    CHECK(Le32(Descriptor + 0) == sizeof(Packet));
+    CHECK(Le32(Descriptor + 4) == (ULONG)RTW_QSEL_H2C << RTW_TXD_W1_QSEL_SHIFT);
+    for (Index = 8; Index < RTW_TX_DESC_SIZE; Index++)
+        CHECK(Descriptor[Index] == 0);
+    CHECK(memcmp(Descriptor + RTW_TX_DESC_SIZE, Packet, sizeof(Packet)) == 0);
+    CHECK(Le16(RingMemory + 0) == RTW_TX_DESC_SIZE);
+    CHECK(Le16(RingMemory + 2) == 1);
+    CHECK(Le32(RingMemory + 4) == LA_BUFFER);
+    CHECK(Le16(RingMemory + 8) == sizeof(Packet));
+    CHECK(Le32(RingMemory + 12) == LA_BUFFER + RTW_TX_DESC_SIZE);
+    CHECK(Fake.LastWrite16Offset == RTW_REG_PCI_TXBD_IDX_H2CQ);
+    CHECK(Fake.LastWrite16 == 1);
+    CHECK(Ring.Queued == 1);
+
+    CHECK(RtwTxQueueCommand(&FakeIo, &Ring, Packet, 0) == STATUS_INVALID_BUFFER_SIZE);
+    CHECK(Ring.Queued == 1);
+    for (Index = 1; Index < SLOTS - 1; Index++)
+        CHECK(RtwTxQueueCommand(&FakeIo, &Ring, Packet, sizeof(Packet)) == STATUS_SUCCESS);
+    CHECK(RtwTxQueueCommand(&FakeIo, &Ring, Packet, sizeof(Packet)) == STATUS_DEVICE_BUSY);
+    CHECK(Ring.Full == 1);
+}
+
 int
 main(void)
 {
@@ -623,6 +660,7 @@ main(void)
     TestInterrupts();
     TestSelect();
     TestFirmwareRate();
+    TestQueueCommand();
 
     if (Failures)
     {

@@ -222,12 +222,43 @@ TestConfigure(void)
     CHECK(Ra.RateId == RTW_RATEID_BGN_20M_1SS);
 }
 
+static void
+TestPackets(void)
+{
+    UCHAR Packet[RTW_H2C_PACKET_SIZE];
+    ULONG Index;
+
+    memset(Packet, 0xEE, sizeof(Packet));
+    RtwH2cIqk(Packet, 0x1234, FALSE, TRUE);
+    CHECK(Packet[0] == 0x01 && Packet[1] == 0xFF && Packet[2] == RTW_H2C_PKT_IQK && Packet[3] == 0);
+    CHECK(Packet[4] == 9 && Packet[5] == 0);
+    CHECK(Packet[6] == 0x34 && Packet[7] == 0x12);
+    CHECK(Packet[8] == 0x02);
+    for (Index = 9; Index < sizeof(Packet); Index++)
+        CHECK(Packet[Index] == 0);
+    RtwH2cIqk(Packet, 0, TRUE, FALSE);
+    CHECK(Packet[8] == 0x01);
+
+    RtwH2cGeneralInfo(Packet, 7, 48);
+    CHECK(Packet[2] == RTW_H2C_PKT_GENERAL_INFO);
+    CHECK(Packet[4] == 12 && Packet[6] == 7);
+    CHECK(Packet[8] == 0 && Packet[9] == 0 && Packet[10] == 48 && Packet[11] == 0);
+
+    RtwH2cPhydmInfo(Packet, 8, 2, RTW_FW_RF_1T1R, 3, 1, 1);
+    CHECK(Packet[2] == RTW_H2C_PKT_PHYDM_INFO);
+    CHECK(Packet[4] == 16 && Packet[6] == 8);
+    CHECK(Packet[8] == 2 && Packet[9] == 4 && Packet[10] == 3 && Packet[11] == 0x11);
+    for (Index = 12; Index < sizeof(Packet); Index++)
+        CHECK(Packet[Index] == 0);
+}
+
 int
 main(void)
 {
     TestSend();
     TestEncode();
     TestConfigure();
+    TestPackets();
     if (Failures)
     {
         fprintf(stderr, "rtw8821ce firmware commands: %d check(s) failed\n", Failures);

@@ -1138,8 +1138,19 @@ TestRxDescriptor(void)
     CHECK(RtwParseRxDescriptor(Buffer, sizeof(Buffer), &Frame) == STATUS_SUCCESS);
     CHECK(Frame.CrcError);
     CHECK(Frame.IcvError);
+    CHECK(!Frame.HwDecrypted);
     CHECK(Frame.PhyStatus == NULL);
     CHECK(Frame.Frame == Buffer + 24);
+
+    PutLe32(Buffer, 100 | (4UL << RTW_RXD_W0_ENC_SHIFT));
+    CHECK(RtwParseRxDescriptor(Buffer, sizeof(Buffer), &Frame) == STATUS_SUCCESS);
+    CHECK(Frame.HwDecrypted);
+    PutLe32(Buffer, 100 | (4UL << RTW_RXD_W0_ENC_SHIFT) | RTW_RXD_W0_SWDEC);
+    CHECK(RtwParseRxDescriptor(Buffer, sizeof(Buffer), &Frame) == STATUS_SUCCESS);
+    CHECK(!Frame.HwDecrypted);
+    PutLe32(Buffer, 100 | 0x00800000UL);
+    CHECK(RtwParseRxDescriptor(Buffer, sizeof(Buffer), &Frame) == STATUS_SUCCESS);
+    CHECK(!Frame.HwDecrypted);
 
     PutLe32(Buffer, 100 | (3 << 16));
     CHECK(RtwParseRxDescriptor(Buffer, sizeof(Buffer), &Frame) == STATUS_INVALID_PARAMETER);
@@ -1376,10 +1387,10 @@ TestRxPoll(void)
     CHECK(CallbackCount == 0);
     CHECK(Ring.ReadIndex == 3);
 
-    Ring.ReadIndex = 30;
+    Ring.ReadIndex = RTW_RX_RING_SIZE - 2;
     Ring.Tag = 30;
-    FillSlot(30, 30, FALSE);
-    FillSlot(31, 31, FALSE);
+    FillSlot(RTW_RX_RING_SIZE - 2, 30, FALSE);
+    FillSlot(RTW_RX_RING_SIZE - 1, 31, FALSE);
     FillSlot(0, 32, FALSE);
     FillSlot(1, 99, FALSE);
     SetReg32(RTW_REG_PCI_RXBD_IDX_MPDUQ, 2 << RTW_RX_HW_INDEX_SHIFT);
@@ -1402,7 +1413,7 @@ TestRxPoll(void)
     CHECK(RtwRxPoll(&FakeIo, &Ring, CountCallback, NULL) == 0);
     CHECK(Ring.IndexErrors == 1);
     CHECK(Ring.ReadIndex == 4);
-    SetReg32(RTW_REG_PCI_RXBD_IDX_MPDUQ, 40 << RTW_RX_HW_INDEX_SHIFT);
+    SetReg32(RTW_REG_PCI_RXBD_IDX_MPDUQ, (RTW_RX_RING_SIZE + 8) << RTW_RX_HW_INDEX_SHIFT);
     CHECK(RtwRxPoll(&FakeIo, &Ring, CountCallback, NULL) == 0);
     CHECK(Ring.IndexErrors == 2);
     CHECK(Ring.ReadIndex == 4);

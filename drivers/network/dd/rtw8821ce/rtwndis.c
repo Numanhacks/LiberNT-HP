@@ -282,6 +282,8 @@ RtwReleaseAdapter(
     Adapter->DataPathRunning = FALSE;
     RtwHardwareStop(Adapter);
     RtwFlushTxQueue(Adapter, NDIS_STATUS_FAILURE);
+    RtwReorderReset(Adapter);
+    RtwFlushReceives(Adapter);
 
     if (Adapter->RxNblPool)
         NdisFreeNetBufferListPool(Adapter->RxNblPool);

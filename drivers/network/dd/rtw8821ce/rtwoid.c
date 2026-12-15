@@ -396,10 +396,16 @@ RtwDecodeCcmpKey(
     return TRUE;
 }
 
+static const UCHAR RtwBroadcast[RTW_ADDRESS_LENGTH] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+
 VOID
 RtwClearKeys(
     _In_ PRTW_ADAPTER Adapter)
 {
+    ULONG Entry;
+
+    for (Entry = 0; Entry <= RTW_CAM_PAIRWISE_ENTRY; Entry++)
+        RtwRemoveHwKey(Adapter, Entry);
     NdisAcquireSpinLock(&Adapter->Lock);
     Adapter->MgmtKeyValid = FALSE;
     Adapter->IgtkValid = FALSE;
@@ -467,6 +473,7 @@ RtwSetDefaultKey(
     Adapter->GroupRxPn[Value->uKeyIndex] = 0;
     Adapter->GroupKeyValid[Value->uKeyIndex] = TRUE;
     NdisReleaseSpinLock(&Adapter->Lock);
+    RtwInstallHwKey(Adapter, Value->uKeyIndex, (UCHAR)Value->uKeyIndex, TRUE, RtwBroadcast, Key);
     RtlSecureZeroMemory(Key, sizeof(Key));
     DPRINT1("RTW8821CE: group key %lu installed\n", Value->uKeyIndex);
     return NDIS_STATUS_SUCCESS;
@@ -482,6 +489,7 @@ RtwSetKeyMappingKey(
     PDOT11_BYTE_ARRAY Array = Buffer;
     PDOT11_CIPHER_KEY_MAPPING_KEY_VALUE Value;
     UCHAR Key[16];
+    UCHAR Peer[RTW_ADDRESS_LENGTH];
 
     if (Length < FIELD_OFFSET(DOT11_BYTE_ARRAY, ucBuffer) ||
         Length < FIELD_OFFSET(DOT11_BYTE_ARRAY, ucBuffer) + Array->uNumOfBytes ||
@@ -500,6 +508,7 @@ RtwSetKeyMappingKey(
         Adapter->MgmtKeyValid = FALSE;
         RtlSecureZeroMemory(Adapter->MgmtTk, sizeof(Adapter->MgmtTk));
         NdisReleaseSpinLock(&Adapter->Lock);
+        RtwRemoveHwKey(Adapter, RTW_CAM_PAIRWISE_ENTRY);
         return NDIS_STATUS_SUCCESS;
     }
 
@@ -513,9 +522,11 @@ RtwSetKeyMappingKey(
     RtlCopyMemory(Adapter->MgmtTk, Key, 16);
     Adapter->MgmtTxPn = 0;
     Adapter->MgmtRxPn = 0;
-    Adapter->DataRxPn = 0;
+    RtlZeroMemory(Adapter->DataRxPn, sizeof(Adapter->DataRxPn));
     Adapter->MgmtKeyValid = TRUE;
+    RtlCopyMemory(Peer, Adapter->ConnectedBssid, sizeof(Peer));
     NdisReleaseSpinLock(&Adapter->Lock);
+    RtwInstallHwKey(Adapter, RTW_CAM_PAIRWISE_ENTRY, 0, FALSE, Peer, Key);
     RtlSecureZeroMemory(Key, sizeof(Key));
     DPRINT1("RTW8821CE: pairwise key installed\n");
     return NDIS_STATUS_SUCCESS;

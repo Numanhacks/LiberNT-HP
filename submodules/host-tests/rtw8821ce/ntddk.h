@@ -22,6 +22,9 @@ typedef uint16_t USHORT;
 typedef uint32_t ULONG, *PULONG;
 typedef int32_t NTSTATUS;
 typedef uint64_t ULONG64;
+typedef uint64_t ULONGLONG, *PULONGLONG;
+#define C_ASSERT(e) _Static_assert(e, #e)
+#define RTL_NUMBER_OF(a) (sizeof(a) / sizeof((a)[0]))
 
 #define MAXULONG 0xFFFFFFFFu
 
@@ -33,6 +36,9 @@ typedef uint64_t ULONG64;
 #define _Inout_
 #define _In_opt_
 #define _In_reads_bytes_(Size)
+#ifndef _Inout_updates_bytes_
+#define _Inout_updates_bytes_(Size)
+#endif
 #define _Out_writes_bytes_(Size)
 #define _In_reads_(Count)
 #define _Out_writes_(Count)
@@ -55,6 +61,9 @@ typedef uint64_t ULONG64;
 
 #define RtlZeroMemory(Destination, Length) memset((Destination), 0, (Length))
 #define RtlCopyMemory(Destination, Source, Length) memcpy((Destination), (Source), (Length))
+#ifndef RtlMoveMemory
+#define RtlMoveMemory(Destination, Source, Length) memmove((Destination), (Source), (Length))
+#endif
 #define RtlFillMemory(Destination, Length, Fill) memset((Destination), (Fill), (Length))
 #define RtlEqualMemory(Left, Right, Length) (memcmp((Left), (Right), (Length)) == 0)
 #define KeMemoryBarrier() __sync_synchronize()

@@ -149,6 +149,14 @@ RtwTxReclaim(
     return Done;
 }
 
+static
+VOID
+RtwTxPostSlot(
+    _In_ PCRTW_IO Io,
+    _Inout_ PRTW_TX_RING Ring,
+    _In_ PCRTW_DMA_BUFFER Buffer,
+    _In_ ULONG Length);
+
 NTSTATUS
 RtwTxQueueFrame(
     _In_ PCRTW_IO Io,
@@ -158,9 +166,7 @@ RtwTxQueueFrame(
     _In_ PCRTW_TX_INFO Info)
 {
     PCRTW_DMA_BUFFER Buffer;
-    PUCHAR Slot;
     PUCHAR Packet;
-    ULONG Pages;
 
     ASSERT(Io != NULL);
     ASSERT(Io->Write16 != NULL);
@@ -182,6 +188,57 @@ RtwTxQueueFrame(
     Packet = Buffer->VirtualAddress;
     RtwTxBuildDescriptor(Packet, Frame, Length, Info);
     RtlCopyMemory(Packet + RTW_TX_DESC_SIZE, Frame, Length);
+    RtwTxPostSlot(Io, Ring, Buffer, Length);
+    return STATUS_SUCCESS;
+}
+
+NTSTATUS
+RtwTxQueueCommand(
+    _In_ PCRTW_IO Io,
+    _Inout_ PRTW_TX_RING Ring,
+    _In_reads_bytes_(Length) const UCHAR *Packet,
+    _In_ ULONG Length)
+{
+    PCRTW_DMA_BUFFER Buffer;
+    PUCHAR Descriptor;
+
+    ASSERT(Io != NULL);
+    ASSERT(Packet != NULL);
+    RtwTxAssertRing(Ring);
+
+    if (Length == 0 || Length > RTW_TX_MAX_FRAME)
+        return STATUS_INVALID_BUFFER_SIZE;
+
+    RtwTxReclaim(Io, Ring);
+    if (RtwTxInFlight(Ring) == Ring->Slots - 1)
+    {
+        Ring->Full++;
+        return STATUS_DEVICE_BUSY;
+    }
+
+    Buffer = &Ring->Buffers[Ring->WriteIndex];
+    Descriptor = Buffer->VirtualAddress;
+    RtlZeroMemory(Descriptor, RTW_TX_DESC_SIZE);
+    RtwTxPutLe32(Descriptor + 0, Length & RTW_TXD_W0_SIZE_MASK);
+    RtwTxPutLe32(Descriptor + 4, (ULONG)RTW_QSEL_H2C << RTW_TXD_W1_QSEL_SHIFT);
+    RtlCopyMemory(Descriptor + RTW_TX_DESC_SIZE, Packet, Length);
+    RtwTxPostSlot(Io, Ring, Buffer, Length);
+    return STATUS_SUCCESS;
+}
+
+static
+VOID
+RtwTxPostSlot(
+    _In_ PCRTW_IO Io,
+    _Inout_ PRTW_TX_RING Ring,
+    _In_ PCRTW_DMA_BUFFER Buffer,
+    _In_ ULONG Length)
+{
+    PUCHAR Slot;
+    ULONG Pages;
+
+    ASSERT(Buffer == &Ring->Buffers[Ring->WriteIndex]);
+    ASSERT(Length <= RTW_TX_MAX_FRAME);
 
     Pages = (RTW_TX_DESC_SIZE + Length - 1) / RTW_TX_BD_PSB_UNIT + 1;
     ASSERT(Pages <= RTW_TXBD_PSB_MASK);
@@ -197,7 +254,6 @@ RtwTxQueueFrame(
     Ring->Queued++;
     KeMemoryBarrier();
     Io->Write16(Io->Context, Ring->IndexRegister, (USHORT)Ring->WriteIndex);
-    return STATUS_SUCCESS;
 }
 
 VOID

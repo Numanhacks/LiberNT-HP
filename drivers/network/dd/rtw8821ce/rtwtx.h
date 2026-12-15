@@ -14,6 +14,8 @@
 #define RTW_REG_PCI_TXBD_IDX_BEQ        0x03A8
 #define RTW_REG_PCI_TXBD_IDX_BKQ        0x03AC
 #define RTW_REG_PCI_TXBD_IDX_MGMTQ      0x03B0
+#define RTW_REG_PCI_TXBD_IDX_H2CQ       0x132C
+#define RTW_QSEL_H2C                    19
 #define RTW_TXBD_HW_INDEX_SHIFT         16
 
 #define RTW_REG_HIMR0                   0x00B0
@@ -67,6 +69,7 @@
 #define RTW_TX_MAX_FRAME                (RTW_TX_BUFFER_SIZE - RTW_TX_DESC_SIZE)
 #define RTW_TX_MGMT_SLOTS               16
 #define RTW_TX_DATA_SLOTS               64
+#define RTW_TX_H2C_SLOTS                4
 
 typedef struct _RTW_TX_RING
 {
@@ -131,6 +134,13 @@ RtwTxQueueFrame(
     _In_reads_bytes_(Length) const UCHAR *Frame,
     _In_ ULONG Length,
     _In_ PCRTW_TX_INFO Info);
+
+NTSTATUS
+RtwTxQueueCommand(
+    _In_ PCRTW_IO Io,
+    _Inout_ PRTW_TX_RING Ring,
+    _In_reads_bytes_(Length) const UCHAR *Packet,
+    _In_ ULONG Length);
 
 VOID
 RtwSetPortAddress(

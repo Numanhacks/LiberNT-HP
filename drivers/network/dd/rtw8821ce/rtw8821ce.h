@@ -17,10 +17,12 @@
 #include "rtwrx.h"
 #include "rtwtx.h"
 #include "rtwh2c.h"
+#include "rtwreorder.h"
+#include "rtwsec.h"
 
 #define RTW_TAG                 'C12R'
 #define RTW_STALL_CHUNK_US      50
-#define RTW_SHARED_LENGTH       (2 * PAGE_SIZE)
+#define RTW_SHARED_LENGTH       (3 * PAGE_SIZE)
 #define RTW_BEACON_PACKET_OFFSET 256
 #define RTW_BEACON_PACKET_LENGTH (RTW_TX_DESC_SIZE + RTW_FW_CHUNK_SIZE)
 #define RTW_TX_RINGS_OFFSET     4608
@@ -31,7 +33,7 @@
 #define RTW_MGMT_RING_LENGTH    (RTW_TX_MGMT_SLOTS * RTW_TX_BD_SLOT_SIZE)
 #define RTW_DATA_RING_OFFSET    (RTW_MGMT_RING_OFFSET + RTW_MGMT_RING_LENGTH)
 #define RTW_DATA_RING_LENGTH    (RTW_TX_DATA_SLOTS * RTW_TX_BD_SLOT_SIZE)
-#define RTW_TX_SLOTS            (RTW_TX_MGMT_SLOTS + RTW_TX_DATA_SLOTS)
+#define RTW_TX_SLOTS            (RTW_TX_MGMT_SLOTS + RTW_TX_DATA_SLOTS + RTW_TX_H2C_SLOTS)
 #define RTW_TX_BUFFERS_PER_PAGE (PAGE_SIZE / RTW_TX_BUFFER_SIZE)
 #define RTW_TX_PAGES            (RTW_TX_SLOTS / RTW_TX_BUFFERS_PER_PAGE)
 #define RTW_FIRMWARE_MAX_SIZE   (512 * 1024)
@@ -39,6 +41,10 @@
 #define RTW_INITIAL_CHANNEL     1
 #define RTW_RSSI_REPORT_INTERVAL        (2 * 10000000ULL)
 #define RTW_WORKER_POLL_MS      20
+#define RTW_IQK_POLLS           300
+#define RTW_RX_INDICATE_BATCH   32
+#define RTW_IQK_POLL_MS         20
+#define RTW_FW_TXBUF_PAGE       (RTW_TXFF_PAGES - 4)
 
 C_ASSERT(RTW_BEACON_PACKET_OFFSET >= RTW_TX_BD_SLOT_SIZE);
 C_ASSERT(RTW_BEACON_PACKET_OFFSET + RTW_BEACON_PACKET_LENGTH <= RTW_TX_RINGS_OFFSET);
@@ -159,6 +165,8 @@ typedef struct _RTW_ADAPTER
     UCHAR RxFrame[RTW_RX_BUFFER_SIZE];
     RTW_TX_RING MgmtRing;
     RTW_TX_RING DataRing;
+    RTW_TX_RING H2cRing;
+    USHORT H2cSequence;
     RTW_DMA_BUFFER TxBuffers[RTW_TX_SLOTS];
     PVOID TxPage[RTW_TX_PAGES];
     NDIS_PHYSICAL_ADDRESS TxPageAddress[RTW_TX_PAGES];
@@ -252,8 +260,10 @@ typedef struct _RTW_ADAPTER
     UCHAR AssocResponseIes[RTW_MAX_IE_BYTES];
     BOOLEAN PmfActive;
     BOOLEAN SoftwareCrypto;
+    BOOLEAN HwDecryptSeen;
     BOOLEAN MgmtKeyValid;
-    ULONGLONG DataRxPn;
+    ULONGLONG DataRxPn[RTW_REORDER_TIDS + 1];
+    RTW_REORDER_SESSION Reorder[RTW_REORDER_TIDS];
     BOOLEAN GroupKeyValid[4];
     UCHAR GroupKey[4][16];
     ULONGLONG GroupRxPn[4];
@@ -274,6 +284,9 @@ typedef struct _RTW_ADAPTER
     volatile BOOLEAN Halting;
     volatile BOOLEAN DataPathRunning;
     volatile LONG RxIndicated;
+    PNET_BUFFER_LIST RxPendingHead;
+    PNET_BUFFER_LIST RxPendingTail;
+    ULONG RxPendingCount;
     volatile LONG TxPending;
     BOOLEAN HoldRx;
     PNET_BUFFER_LIST HeldRxHead;
@@ -360,6 +373,25 @@ RtwVifSetRates(
     _In_ UCHAR VhtMaxMcs,
     _In_ BOOLEAN VhtShortGi);
 
+VOID
+RtwInstallHwKey(
+    _In_ PRTW_ADAPTER Adapter,
+    _In_ ULONG Entry,
+    _In_ UCHAR KeyId,
+    _In_ BOOLEAN Group,
+    _In_reads_bytes_(6) const UCHAR *Address,
+    _In_reads_bytes_(16) const UCHAR *Key);
+
+VOID
+RtwRemoveHwKey(
+    _In_ PRTW_ADAPTER Adapter,
+    _In_ ULONG Entry);
+
+VOID
+RtwRunCalibration(
+    _In_ PRTW_ADAPTER Adapter,
+    _In_ BOOLEAN Associated);
+
 NTSTATUS
 RtwSetChannelWidth(
     _In_ PRTW_ADAPTER Adapter,
@@ -382,11 +414,36 @@ RtwSendNetBuffer(
     _In_ BOOLEAN Exempt);
 
 VOID
+RtwReorderAddBa(
+    _In_ PRTW_ADAPTER Adapter,
+    _In_ UCHAR Tid,
+    _In_ USHORT StartSn,
+    _In_ USHORT WindowSize);
+
+VOID
+RtwReorderDelBa(
+    _In_ PRTW_ADAPTER Adapter,
+    _In_ UCHAR Tid);
+
+VOID
+RtwReorderReset(
+    _In_ PRTW_ADAPTER Adapter);
+
+VOID
+RtwFlushReceives(
+    _In_ PRTW_ADAPTER Adapter);
+
+VOID
+RtwReorderService(
+    _In_ PRTW_ADAPTER Adapter);
+
+VOID
 RtwHandleWifiFrame(
     _In_ PRTW_ADAPTER Adapter,
     _Inout_updates_bytes_(Length) PUCHAR Frame,
     _In_ ULONG Length,
     _In_ BOOLEAN CrcError,
+    _In_ BOOLEAN HwDecrypted,
     _In_ LONG Rssi,
     _In_ ULONG Rate);
 

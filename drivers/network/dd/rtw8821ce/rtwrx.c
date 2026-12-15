@@ -114,6 +114,7 @@ RtwParseRxDescriptor(
     PhyStatus = (Word0 & RTW_RXD_W0_PHYST) != 0;
     Frame->CrcError = (Word0 & RTW_RXD_W0_CRC32) != 0;
     Frame->IcvError = (Word0 & RTW_RXD_W0_ICV_ERR) != 0;
+    Frame->HwDecrypted = ((Word0 >> RTW_RXD_W0_ENC_SHIFT) & RTW_RXD_W0_ENC_MASK) != 0 && !(Word0 & RTW_RXD_W0_SWDEC);
     Frame->C2h = (RtwRxGetLe32(Buffer + 8) & RTW_RXD_W2_C2H) != 0;
     Frame->Rate = (UCHAR)(RtwRxGetLe32(Buffer + 12) & RTW_RXD_W3_RATE_MASK);
 

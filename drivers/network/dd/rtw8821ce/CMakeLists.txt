@@ -17,6 +17,10 @@ list(APPEND SOURCE
     rtwfw.c
     rtwh2c.c
     rtwh2c.h
+    rtwreorder.c
+    rtwreorder.h
+    rtwsec.c
+    rtwsec.h
     rtwmlme.c
     rtwndis.c
     rtwoid.c

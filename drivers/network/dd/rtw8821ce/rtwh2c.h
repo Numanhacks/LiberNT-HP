@@ -40,6 +40,18 @@
 
 #define RTW_STATION_MACID               0
 
+#define RTW_H2C_PACKET_SIZE             32
+#define RTW_H2C_PACKET_HEADER           8
+#define RTW_H2C_PACKET_CATEGORY         0x01
+#define RTW_H2C_PACKET_COMMAND          0xFF
+#define RTW_H2C_PKT_GENERAL_INFO        0x0D
+#define RTW_H2C_PKT_IQK                 0x0E
+#define RTW_H2C_PKT_PHYDM_INFO          0x11
+#define RTW_FW_RF_1T1R                  4
+#define RTW_IQK_DONE                    0xABCDE
+#define RTW_RF_DTXLOK                   0x08
+#define RTW_REG_IQKFAILMSK              0x1BF0
+
 typedef struct _RTW_RA_CONFIG
 {
     ULONG Mask;
@@ -84,3 +96,26 @@ RtwRaConfigure(
     _In_ UCHAR Bandwidth,
     _In_ BOOLEAN Band5G,
     _Out_ PRTW_RA_CONFIG Config);
+
+VOID
+RtwH2cGeneralInfo(
+    _Out_writes_bytes_(RTW_H2C_PACKET_SIZE) PUCHAR Packet,
+    _In_ USHORT Sequence,
+    _In_ UCHAR FwTxBoundary);
+
+VOID
+RtwH2cPhydmInfo(
+    _Out_writes_bytes_(RTW_H2C_PACKET_SIZE) PUCHAR Packet,
+    _In_ USHORT Sequence,
+    _In_ UCHAR RfeOption,
+    _In_ UCHAR RfType,
+    _In_ UCHAR CutVersion,
+    _In_ UCHAR RxAntennas,
+    _In_ UCHAR TxAntennas);
+
+VOID
+RtwH2cIqk(
+    _Out_writes_bytes_(RTW_H2C_PACKET_SIZE) PUCHAR Packet,
+    _In_ USHORT Sequence,
+    _In_ BOOLEAN Clear,
+    _In_ BOOLEAN Segment);

@@ -174,3 +174,67 @@ RtwRaConfigure(
     ASSERT(HtMcsMask || !(Config->Mask & RTW_RA_MASK_HT_1SS));
     return TRUE;
 }
+
+static
+VOID
+RtwH2cPacketHeader(
+    _Out_writes_bytes_(RTW_H2C_PACKET_SIZE) PUCHAR Packet,
+    _In_ UCHAR SubCommand,
+    _In_ USHORT PayloadLength,
+    _In_ USHORT Sequence)
+{
+    USHORT Total = (USHORT)(RTW_H2C_PACKET_HEADER + PayloadLength);
+
+    ASSERT(Packet != NULL);
+    ASSERT(Total <= RTW_H2C_PACKET_SIZE);
+
+    RtlZeroMemory(Packet, RTW_H2C_PACKET_SIZE);
+    Packet[0] = RTW_H2C_PACKET_CATEGORY;
+    Packet[1] = RTW_H2C_PACKET_COMMAND;
+    Packet[2] = SubCommand;
+    Packet[4] = (UCHAR)Total;
+    Packet[5] = (UCHAR)(Total >> 8);
+    Packet[6] = (UCHAR)Sequence;
+    Packet[7] = (UCHAR)(Sequence >> 8);
+}
+
+VOID
+RtwH2cGeneralInfo(
+    _Out_writes_bytes_(RTW_H2C_PACKET_SIZE) PUCHAR Packet,
+    _In_ USHORT Sequence,
+    _In_ UCHAR FwTxBoundary)
+{
+    RtwH2cPacketHeader(Packet, RTW_H2C_PKT_GENERAL_INFO, 4, Sequence);
+    Packet[10] = FwTxBoundary;
+}
+
+VOID
+RtwH2cPhydmInfo(
+    _Out_writes_bytes_(RTW_H2C_PACKET_SIZE) PUCHAR Packet,
+    _In_ USHORT Sequence,
+    _In_ UCHAR RfeOption,
+    _In_ UCHAR RfType,
+    _In_ UCHAR CutVersion,
+    _In_ UCHAR RxAntennas,
+    _In_ UCHAR TxAntennas)
+{
+    ASSERT(RxAntennas <= 0xF);
+    ASSERT(TxAntennas <= 0xF);
+
+    RtwH2cPacketHeader(Packet, RTW_H2C_PKT_PHYDM_INFO, 8, Sequence);
+    Packet[8] = RfeOption;
+    Packet[9] = RfType;
+    Packet[10] = CutVersion;
+    Packet[11] = (UCHAR)(RxAntennas | (TxAntennas << 4));
+}
+
+VOID
+RtwH2cIqk(
+    _Out_writes_bytes_(RTW_H2C_PACKET_SIZE) PUCHAR Packet,
+    _In_ USHORT Sequence,
+    _In_ BOOLEAN Clear,
+    _In_ BOOLEAN Segment)
+{
+    RtwH2cPacketHeader(Packet, RTW_H2C_PKT_IQK, 1, Sequence);
+    Packet[8] = (UCHAR)((Clear ? 0x01 : 0) | (Segment ? 0x02 : 0));
+}
