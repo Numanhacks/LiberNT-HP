@@ -72,9 +72,10 @@ RtwTxBuildDescriptor(
     if (Frame[4] & 1)
         Word0 |= RTW_TXD_W0_BMC;
     RtwTxPutLe32(Descriptor + 0, Word0);
-    RtwTxPutLe32(Descriptor + 4, ((ULONG)Info->Qsel << RTW_TXD_W1_QSEL_SHIFT) |
+    RtwTxPutLe32(Descriptor + 4, Info->MacId | ((ULONG)Info->Qsel << RTW_TXD_W1_QSEL_SHIFT) |
                                  ((ULONG)Info->RateId << RTW_TXD_W1_RATE_ID_SHIFT));
-    RtwTxPutLe32(Descriptor + 12, RTW_TXD_W3_USE_RATE | RTW_TXD_W3_DISDATAFB);
+    if (!Info->FirmwareRate)
+        RtwTxPutLe32(Descriptor + 12, RTW_TXD_W3_USE_RATE | RTW_TXD_W3_DISDATAFB);
     RtwTxPutLe32(Descriptor + 16, Info->Rate);
     RtwTxPutLe32(Descriptor + 32, RTW_TXD_W8_EN_HWSEQ);
 
@@ -319,6 +320,8 @@ RtwTxSelect(
     ASSERT(Length >= 10);
 
     EffectiveMask = Band5G ? (RateMask & ~0xFUL) : RateMask;
+    Info->MacId = 0;
+    Info->FirmwareRate = FALSE;
     Info->Qsel = Management ? RTW_QSEL_MGMT : RTW_QSEL_BE;
     if (Management || (Frame[4] & 1) || !EffectiveMask || RtwTxIsEapol(Frame, Length, HeaderLength))
     {
@@ -354,6 +357,32 @@ RtwDisableInterrupts(
     Io->Write32(Io->Context, RTW_REG_HIMR0, 0);
     Io->Write32(Io->Context, RTW_REG_HIMR1, 0);
     Io->Write32(Io->Context, RTW_REG_HIMR3, 0);
+}
+
+VOID
+RtwTxUseFirmwareRate(
+    _In_reads_bytes_(Length) const UCHAR *Frame,
+    _In_ ULONG Length,
+    _In_ ULONG HeaderLength,
+    _In_ BOOLEAN Management,
+    _In_ UCHAR MacId,
+    _In_ UCHAR RateId,
+    _In_ UCHAR HighestRate,
+    _Inout_ PRTW_TX_INFO Info)
+{
+    ASSERT(Frame != NULL);
+    ASSERT(Info != NULL);
+    ASSERT(Length >= 10);
+    ASSERT(RateId <= 0x1F);
+    ASSERT(HighestRate <= RTW_RATE_VHT1SS_MCS9);
+    ASSERT(!Info->FirmwareRate);
+
+    if (Management || (Frame[4] & 1) || RtwTxIsEapol(Frame, Length, HeaderLength))
+        return;
+    Info->MacId = MacId;
+    Info->RateId = RateId;
+    Info->Rate = HighestRate;
+    Info->FirmwareRate = TRUE;
 }
 
 BOOLEAN

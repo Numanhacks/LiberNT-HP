@@ -128,6 +128,43 @@ RtwSoftwareDecrypt(
     return TRUE;
 }
 
+static
+VOID
+RtwReceiveAmsdu(
+    _In_ PRTW_ADAPTER Adapter,
+    _In_reads_bytes_(Length) const UCHAR *Frame,
+    _In_ ULONG Length,
+    _In_ LONG Rssi,
+    _In_ ULONG Rate)
+{
+    ULONG HeaderLength = RtwFrameHeaderLength(Frame, Length);
+    ULONG Offset = HeaderLength;
+    ULONG Payload;
+    PUCHAR Out = Adapter->RxSplit;
+
+    ASSERT(HeaderLength >= DOT11_HEADER_LENGTH + 2);
+    ASSERT(HeaderLength <= Length);
+
+    while (Offset + 14 <= Length)
+    {
+        Payload = ((ULONG)Frame[Offset + 12] << 8) | Frame[Offset + 13];
+        if (Offset + 14 + Payload > Length || HeaderLength + Payload > sizeof(Adapter->RxSplit))
+        {
+            Adapter->RxError++;
+            return;
+        }
+
+        RtlCopyMemory(Out, Frame, HeaderLength);
+        RtlCopyMemory(Out + 4, Frame + Offset, RTW_ADDRESS_LENGTH);
+        RtlCopyMemory(Out + 16, Frame + Offset + RTW_ADDRESS_LENGTH, RTW_ADDRESS_LENGTH);
+        Out[DOT11_HEADER_LENGTH] &= (UCHAR)~0x80;
+        RtlCopyMemory(Out + HeaderLength, Frame + Offset + 14, Payload);
+        RtwReceiveData(Adapter, Out, HeaderLength + Payload, Rssi, Rate);
+
+        Offset += (14 + Payload + 3) & ~3UL;
+    }
+}
+
 VOID
 RtwHandleWifiFrame(
     _In_ PRTW_ADAPTER Adapter,
@@ -159,6 +196,12 @@ RtwHandleWifiFrame(
             {
                 if (!RtwSoftwareDecrypt(Adapter, Frame, &Length))
                     break;
+            }
+            if ((Frame[0] & DOT11_QOS_SUBTYPE) && (Frame[1] & (DOT11_FC1_TODS | DOT11_FC1_FROMDS)) == DOT11_FC1_FROMDS &&
+                Length > DOT11_HEADER_LENGTH + 2 && (Frame[DOT11_HEADER_LENGTH] & 0x80))
+            {
+                RtwReceiveAmsdu(Adapter, Frame, Length, Rssi, Rate);
+                break;
             }
             RtwReceiveData(Adapter, Frame, Length, Rssi, Rate);
             break;

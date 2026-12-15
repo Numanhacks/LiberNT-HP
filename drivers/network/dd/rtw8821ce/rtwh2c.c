@@ -1,0 +1,157 @@
+/*
+ * PROJECT:     LiberNT Realtek RTL8821CE Wi-Fi Miniport
+ * LICENSE:     GPL-2.0-or-later (https://spdx.org/licenses/GPL-2.0-or-later)
+ * PURPOSE:     Firmware mailbox commands: link report, rate adaptation and signal level
+ * COPYRIGHT:   Copyright 2026 LiberNT
+ */
+
+#include <ntddk.h>
+
+#include "rtwh2c.h"
+#include "rtwphy.h"
+
+static
+ULONG
+RtwH2cWord(
+    _In_reads_bytes_(4) const UCHAR *Bytes)
+{
+    return (ULONG)Bytes[0] | ((ULONG)Bytes[1] << 8) | ((ULONG)Bytes[2] << 16) | ((ULONG)Bytes[3] << 24);
+}
+
+NTSTATUS
+RtwH2cSend(
+    _In_ PCRTW_IO Io,
+    _Inout_ PULONG NextBox,
+    _In_reads_bytes_(RTW_H2C_SIZE) const UCHAR *Command)
+{
+    ULONG Box;
+    ULONG Poll;
+
+    ASSERT(Io != NULL);
+    ASSERT(NextBox != NULL);
+    ASSERT(Command != NULL);
+    ASSERT(*NextBox < RTW_H2C_BOXES);
+
+    Box = *NextBox;
+    for (Poll = 0; Io->Read8(Io->Context, RTW_REG_HMETFR) & (1 << Box); Poll++)
+    {
+        if (Poll >= RTW_H2C_POLLS)
+            return STATUS_IO_TIMEOUT;
+        Io->StallUs(Io->Context, RTW_H2C_POLL_US);
+    }
+
+    Io->Write32(Io->Context, RTW_REG_HMEBOX0_EX + Box * 4, RtwH2cWord(Command + 4));
+    Io->Write32(Io->Context, RTW_REG_HMEBOX0 + Box * 4, RtwH2cWord(Command));
+    *NextBox = (Box + 1) % RTW_H2C_BOXES;
+    ASSERT(*NextBox < RTW_H2C_BOXES);
+    return STATUS_SUCCESS;
+}
+
+VOID
+RtwH2cMediaStatus(
+    _Out_writes_bytes_(RTW_H2C_SIZE) PUCHAR Command,
+    _In_ UCHAR MacId,
+    _In_ BOOLEAN Connected)
+{
+    ASSERT(Command != NULL);
+
+    RtlZeroMemory(Command, RTW_H2C_SIZE);
+    Command[0] = RTW_H2C_MEDIA_STATUS;
+    Command[1] = Connected ? 1 : 0;
+    Command[2] = MacId;
+}
+
+VOID
+RtwH2cRaInfo(
+    _Out_writes_bytes_(RTW_H2C_SIZE) PUCHAR Command,
+    _In_ UCHAR MacId,
+    _In_ const RTW_RA_CONFIG *Config)
+{
+    ASSERT(Command != NULL);
+    ASSERT(Config != NULL);
+    ASSERT(Config->RateId <= 0x1F);
+    ASSERT(Config->Mask != 0);
+
+    RtlZeroMemory(Command, RTW_H2C_SIZE);
+    Command[0] = RTW_H2C_RA_INFO;
+    Command[1] = MacId;
+    Command[2] = (UCHAR)(Config->RateId | (Config->ShortGi ? 0x80 : 0));
+    Command[3] = 0x40;
+    Command[4] = (UCHAR)Config->Mask;
+    Command[5] = (UCHAR)(Config->Mask >> 8);
+    Command[6] = (UCHAR)(Config->Mask >> 16);
+    Command[7] = (UCHAR)(Config->Mask >> 24);
+}
+
+VOID
+RtwH2cRssi(
+    _Out_writes_bytes_(RTW_H2C_SIZE) PUCHAR Command,
+    _In_ UCHAR MacId,
+    _In_ LONG RssiDbm)
+{
+    LONG Level = RssiDbm + 100;
+
+    ASSERT(Command != NULL);
+
+    if (Level < 0)
+        Level = 0;
+    if (Level > 100)
+        Level = 100;
+    RtlZeroMemory(Command, RTW_H2C_SIZE);
+    Command[0] = RTW_H2C_RSSI_MONITOR;
+    Command[1] = MacId;
+    Command[3] = (UCHAR)Level;
+    ASSERT(Command[3] <= 100);
+}
+
+BOOLEAN
+RtwRaConfigure(
+    _In_ ULONG LegacyMask,
+    _In_ UCHAR HtMcsMask,
+    _In_ BOOLEAN HtShortGi,
+    _In_ BOOLEAN Band5G,
+    _Out_ PRTW_RA_CONFIG Config)
+{
+    ULONG Legacy = LegacyMask & (RTW_RA_MASK_CCK | RTW_RA_MASK_OFDM);
+    ULONG Mask;
+
+    ASSERT(Config != NULL);
+
+    RtlZeroMemory(Config, sizeof(*Config));
+    if (Band5G)
+        Legacy &= RTW_RA_MASK_OFDM;
+
+    if (HtMcsMask)
+    {
+        Mask = ((ULONG)HtMcsMask << RTW_RA_HT_SHIFT) |
+               (Legacy & (Band5G ? RTW_RA_MASK_OFDM_IN_HT_5G : RTW_RA_MASK_OFDM_IN_HT_2G | RTW_RA_MASK_CCK_IN_HT));
+        Config->RateId = Band5G ? RTW_RATEID_GN_N1SS : RTW_RATEID_BGN_20M_1SS;
+        Config->HighestRate = RTW_RATE_MCS7;
+        Config->ShortGi = HtShortGi;
+    }
+    else if (Band5G)
+    {
+        Mask = Legacy;
+        Config->RateId = RTW_RATEID_H2C_G;
+        Config->HighestRate = RTW_RATE_OFDM54;
+    }
+    else if (!(Legacy & RTW_RA_MASK_OFDM))
+    {
+        Mask = Legacy;
+        Config->RateId = RTW_RATEID_H2C_B_20M;
+        Config->HighestRate = RTW_RATE_CCK11;
+    }
+    else
+    {
+        Mask = Legacy & (RTW_RA_MASK_OFDM | RTW_RA_MASK_CCK_IN_HT);
+        Config->RateId = RTW_RATEID_H2C_BG;
+        Config->HighestRate = RTW_RATE_OFDM54;
+    }
+
+    if (!Mask)
+        return FALSE;
+    Config->Mask = Mask;
+    ASSERT(!Band5G || !(Config->Mask & RTW_RA_MASK_CCK));
+    ASSERT(HtMcsMask || !(Config->Mask & RTW_RA_MASK_HT_1SS));
+    return TRUE;
+}

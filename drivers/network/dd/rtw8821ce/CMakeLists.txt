@@ -15,6 +15,8 @@ list(APPEND SOURCE
     rtw8821ce.c
     rtwdata.c
     rtwfw.c
+    rtwh2c.c
+    rtwh2c.h
     rtwmlme.c
     rtwndis.c
     rtwoid.c

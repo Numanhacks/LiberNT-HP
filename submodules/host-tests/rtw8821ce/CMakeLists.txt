@@ -25,3 +25,8 @@ add_executable(rtw8821ce_tx tx-test.c ${_rtw8821ce_dir}/rtwtx.c)
 target_include_directories(rtw8821ce_tx BEFORE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${_rtw8821ce_dir})
 target_compile_options(rtw8821ce_tx PRIVATE -Wall -Wextra)
 add_test(NAME rtw8821ce.tx COMMAND rtw8821ce_tx)
+
+add_executable(rtw8821ce_h2c h2c-test.c ${_rtw8821ce_dir}/rtwh2c.c)
+target_include_directories(rtw8821ce_h2c BEFORE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${_rtw8821ce_dir})
+target_compile_options(rtw8821ce_h2c PRIVATE -Wall -Wextra)
+add_test(NAME rtw8821ce.h2c COMMAND rtw8821ce_h2c)

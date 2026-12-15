@@ -1,0 +1,211 @@
+/*
+ * PROJECT:     LiberNT host-native tests
+ * LICENSE:     GPL-2.0-or-later (https://spdx.org/licenses/GPL-2.0-or-later)
+ * PURPOSE:     RTL8821CE firmware mailbox commands and rate adaptation masks against a simulated chip
+ * COPYRIGHT:   Copyright 2026 LiberNT
+ */
+
+#include <ntddk.h>
+
+#include "rtwh2c.h"
+#include "rtwphy.h"
+
+#define REG_SPACE 0x400
+
+typedef struct _FAKE
+{
+    UCHAR Regs[REG_SPACE];
+    ULONG BusyPolls;
+    ULONG Stalls;
+    ULONG Writes;
+    ULONG WriteOffsets[16];
+    ULONG WriteValues[16];
+} FAKE;
+
+static FAKE Fake;
+static int Failures;
+
+#define CHECK(Expression) \
+    do { \
+        if (!(Expression)) { \
+            fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__, #Expression); \
+            Failures++; \
+        } \
+    } while (0)
+
+static UCHAR
+FakeRead8(PVOID Context, ULONG Offset)
+{
+    (void)Context;
+    if (Offset == RTW_REG_HMETFR && Fake.BusyPolls)
+    {
+        Fake.BusyPolls--;
+        return 0x0F;
+    }
+    return Offset < REG_SPACE ? Fake.Regs[Offset] : 0;
+}
+
+static ULONG
+FakeRead32(PVOID Context, ULONG Offset)
+{
+    (void)Context;
+    (void)Offset;
+    return 0;
+}
+
+static VOID
+FakeWrite8(PVOID Context, ULONG Offset, UCHAR Value)
+{
+    (void)Context;
+    if (Offset < REG_SPACE)
+        Fake.Regs[Offset] = Value;
+}
+
+static VOID
+FakeWrite32(PVOID Context, ULONG Offset, ULONG Value)
+{
+    (void)Context;
+    if (Fake.Writes < 16)
+    {
+        Fake.WriteOffsets[Fake.Writes] = Offset;
+        Fake.WriteValues[Fake.Writes] = Value;
+    }
+    Fake.Writes++;
+}
+
+static VOID
+FakeStall(PVOID Context, ULONG Microseconds)
+{
+    (void)Context;
+    (void)Microseconds;
+    Fake.Stalls++;
+}
+
+static const RTW_IO Io = { NULL, FakeRead8, FakeRead32, FakeWrite8, FakeWrite32, FakeStall, NULL, NULL, NULL };
+
+static void
+TestSend(void)
+{
+    static const UCHAR Command[RTW_H2C_SIZE] = { 0x40, 0x00, 0x83, 0x40, 0x15, 0xF0, 0x0F, 0x00 };
+    ULONG Box = 0;
+    ULONG Index;
+
+    memset(&Fake, 0, sizeof(Fake));
+    CHECK(NT_SUCCESS(RtwH2cSend(&Io, &Box, Command)));
+    CHECK(Box == 1);
+    CHECK(Fake.Writes == 2);
+    CHECK(Fake.WriteOffsets[0] == 0x01F0);
+    CHECK(Fake.WriteValues[0] == 0x000FF015);
+    CHECK(Fake.WriteOffsets[1] == 0x01D0);
+    CHECK(Fake.WriteValues[1] == 0x40830040);
+    CHECK(Fake.Stalls == 0);
+
+    for (Index = 1; Index < 4; Index++)
+        CHECK(NT_SUCCESS(RtwH2cSend(&Io, &Box, Command)));
+    CHECK(Box == 0);
+    CHECK(Fake.WriteOffsets[6] == 0x01FC);
+    CHECK(Fake.WriteOffsets[7] == 0x01DC);
+
+    memset(&Fake, 0, sizeof(Fake));
+    Box = 2;
+    Fake.BusyPolls = 3;
+    CHECK(NT_SUCCESS(RtwH2cSend(&Io, &Box, Command)));
+    CHECK(Fake.Stalls == 3);
+    CHECK(Box == 3);
+    CHECK(Fake.WriteOffsets[0] == 0x01F8);
+    CHECK(Fake.WriteOffsets[1] == 0x01D8);
+
+    memset(&Fake, 0, sizeof(Fake));
+    Box = 1;
+    Fake.BusyPolls = 1000;
+    CHECK(RtwH2cSend(&Io, &Box, Command) == STATUS_IO_TIMEOUT);
+    CHECK(Box == 1);
+    CHECK(Fake.Writes == 0);
+}
+
+static void
+TestEncode(void)
+{
+    UCHAR Command[RTW_H2C_SIZE];
+    RTW_RA_CONFIG Ra = { 0x000FF015, RTW_RATEID_BGN_20M_1SS, RTW_RATE_MCS7, TRUE };
+
+    RtwH2cMediaStatus(Command, 0, TRUE);
+    CHECK(Command[0] == 0x01 && Command[1] == 0x01 && Command[2] == 0x00 && Command[3] == 0);
+    RtwH2cMediaStatus(Command, 5, FALSE);
+    CHECK(Command[0] == 0x01 && Command[1] == 0x00 && Command[2] == 0x05);
+
+    RtwH2cRaInfo(Command, 0, &Ra);
+    CHECK(Command[0] == 0x40);
+    CHECK(Command[1] == 0x00);
+    CHECK(Command[2] == (3 | 0x80));
+    CHECK(Command[3] == 0x40);
+    CHECK(Command[4] == 0x15 && Command[5] == 0xF0 && Command[6] == 0x0F && Command[7] == 0x00);
+    Ra.ShortGi = FALSE;
+    Ra.RateId = RTW_RATEID_GN_N1SS;
+    RtwH2cRaInfo(Command, 2, &Ra);
+    CHECK(Command[1] == 2 && Command[2] == 5);
+
+    RtwH2cRssi(Command, 0, -56);
+    CHECK(Command[0] == 0x42 && Command[1] == 0 && Command[2] == 0 && Command[3] == 44);
+    RtwH2cRssi(Command, 0, -120);
+    CHECK(Command[3] == 0);
+    RtwH2cRssi(Command, 0, 10);
+    CHECK(Command[3] == 100);
+    CHECK(Command[4] == 0 && Command[5] == 0 && Command[6] == 0 && Command[7] == 0);
+}
+
+static void
+TestConfigure(void)
+{
+    RTW_RA_CONFIG Ra;
+
+    CHECK(RtwRaConfigure(0xFFF, 0xFF, TRUE, FALSE, &Ra));
+    CHECK(Ra.Mask == 0x000FF015);
+    CHECK(Ra.RateId == RTW_RATEID_BGN_20M_1SS);
+    CHECK(Ra.HighestRate == RTW_RATE_MCS7);
+    CHECK(Ra.ShortGi);
+
+    CHECK(RtwRaConfigure(0xFF0, 0xFF, FALSE, FALSE, &Ra));
+    CHECK(Ra.Mask == 0x000FF010);
+    CHECK(!Ra.ShortGi);
+
+    CHECK(RtwRaConfigure(0xFF0, 0xFF, TRUE, TRUE, &Ra));
+    CHECK(Ra.Mask == 0x000FF030);
+    CHECK(Ra.RateId == RTW_RATEID_GN_N1SS);
+
+    CHECK(RtwRaConfigure(0xFFF, 0xFF, TRUE, TRUE, &Ra));
+    CHECK(!(Ra.Mask & 0xF));
+
+    CHECK(RtwRaConfigure(0xFFF, 0x00, TRUE, FALSE, &Ra));
+    CHECK(Ra.Mask == 0x00000FF5);
+    CHECK(Ra.RateId == 6);
+    CHECK(Ra.HighestRate == RTW_RATE_OFDM54);
+    CHECK(!Ra.ShortGi);
+
+    CHECK(RtwRaConfigure(0x00F, 0x00, FALSE, FALSE, &Ra));
+    CHECK(Ra.Mask == 0x0000000F);
+    CHECK(Ra.RateId == 8);
+    CHECK(Ra.HighestRate == RTW_RATE_CCK11);
+
+    CHECK(RtwRaConfigure(0xFF0, 0x00, FALSE, TRUE, &Ra));
+    CHECK(Ra.Mask == 0x00000FF0);
+    CHECK(Ra.RateId == 7);
+
+    CHECK(!RtwRaConfigure(0x00F, 0x00, FALSE, TRUE, &Ra));
+    CHECK(!RtwRaConfigure(0x000, 0x00, FALSE, FALSE, &Ra));
+}
+
+int
+main(void)
+{
+    TestSend();
+    TestEncode();
+    TestConfigure();
+    if (Failures)
+    {
+        fprintf(stderr, "rtw8821ce firmware commands: %d check(s) failed\n", Failures);
+        return 1;
+    }
+    printf("rtw8821ce firmware commands: all checks passed\n");
+    return 0;
+}

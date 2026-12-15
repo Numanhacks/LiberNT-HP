@@ -16,6 +16,7 @@
 #include "rtwphy.h"
 #include "rtwrx.h"
 #include "rtwtx.h"
+#include "rtwh2c.h"
 
 #define RTW_TAG                 'C12R'
 #define RTW_STALL_CHUNK_US      50
@@ -36,6 +37,7 @@
 #define RTW_FIRMWARE_MAX_SIZE   (512 * 1024)
 #define RTW_FIRMWARE_PATH       L"\\SystemRoot\\System32\\drivers\\realtek\\rtw8821c_fw.bin"
 #define RTW_INITIAL_CHANNEL     1
+#define RTW_RSSI_REPORT_INTERVAL        (2 * 10000000ULL)
 #define RTW_WORKER_POLL_MS      20
 
 C_ASSERT(RTW_BEACON_PACKET_OFFSET >= RTW_TX_BD_SLOT_SIZE);
@@ -99,6 +101,8 @@ C_ASSERT(RTW_TX_DATA_SLOTS <= RTW_TRX_BD_IDX_MASK);
 #define RTW_RATE_MASK_CCK               0x00F
 #define RTW_RATE_MASK_OFDM              0xFF0
 #define DOT11_IE_VENDOR                 221
+#define DOT11_IE_HT_CAPABILITIES        45
+#define DOT11_HT_CAPABILITIES_LENGTH    26
 
 typedef struct _RTW_BSS
 {
@@ -213,6 +217,14 @@ typedef struct _RTW_ADAPTER
     USHORT AssociationId;
     LONG ConnectedRssi;
     ULONG TxRateMask;
+    BOOLEAN RaActive;
+    RTW_RA_CONFIG Ra;
+    ULONG H2cNextBox;
+    BOOLEAN HtLink;
+    UCHAR HtMcsMask;
+    BOOLEAN HtShortGi;
+    UCHAR RxSplit[RTW_MAX_80211_FRAME + 32];
+    ULONGLONG RssiReportTime;
     ULONGLONG LastBeaconTime;
     KEVENT MlmeEvent;
     KEVENT SaeEvent;
@@ -333,7 +345,9 @@ RtwVifSetLink(
 NTSTATUS
 RtwVifSetRates(
     _In_ PRTW_ADAPTER Adapter,
-    _In_ ULONG RateMask);
+    _In_ ULONG RateMask,
+    _In_ UCHAR HtMcsMask,
+    _In_ BOOLEAN HtShortGi);
 
 VOID
 RtwWakeCommand(

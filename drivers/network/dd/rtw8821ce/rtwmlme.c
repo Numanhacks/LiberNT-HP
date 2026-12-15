@@ -24,6 +24,13 @@
 #define RTW_EXT_ACT_CONTAINER    93
 #define RTW_RSNXE_SAE_H2E        0x20
 #define RTW_ACTION_SA_QUERY      8
+#define RTW_ACTION_BLOCK_ACK     3
+#define RTW_ADDBA_REQUEST        0
+#define RTW_ADDBA_RESPONSE       1
+#define RTW_HT_CAP_SGI_20        0x0020
+#define RTW_HT_CAP_INFO          0x012C
+#define RTW_HT_AMPDU_PARAMS      0x13
+#define RTW_BA_BUFFER_SIZE       64
 #define RTW_SA_QUERY_REQUEST     0
 #define RTW_SA_QUERY_RESPONSE    1
 #define RTW_STATUS_REFUSED_TEMPORARILY 30
@@ -192,6 +199,75 @@ RtwBssRateMask(
     if (Bss->Channel > 14)
         Mask &= RTW_RATE_MASK_OFDM;
     return Mask;
+}
+
+static
+const UCHAR*
+RtwFindWmm(
+    _In_reads_bytes_(Length) const UCHAR* Ies,
+    _In_ ULONG Length)
+{
+    ULONG Offset = 0;
+
+    while (Offset + 2 <= Length && Offset + 2 + Ies[Offset + 1] <= Length)
+    {
+        if (Ies[Offset] == DOT11_IE_VENDOR && Ies[Offset + 1] >= 7 &&
+            Ies[Offset + 2] == 0x00 && Ies[Offset + 3] == 0x50 && Ies[Offset + 4] == 0xF2 &&
+            Ies[Offset + 5] == 0x02 && Ies[Offset + 6] <= 0x01)
+        {
+            return Ies + Offset;
+        }
+        Offset += 2 + Ies[Offset + 1];
+    }
+    return NULL;
+}
+
+static
+BOOLEAN
+RtwBssHt(
+    _In_ PRTW_BSS Bss,
+    _Out_ PUCHAR McsMask,
+    _Out_ PBOOLEAN ShortGi)
+{
+    const UCHAR* Ht = RtwFindIe(Bss->Ies, Bss->IeLength, DOT11_IE_HT_CAPABILITIES);
+
+    *McsMask = 0;
+    *ShortGi = FALSE;
+    if (!Ht || Ht[1] < DOT11_HT_CAPABILITIES_LENGTH || !RtwFindWmm(Bss->Ies, Bss->IeLength) || !Ht[5])
+        return FALSE;
+    *McsMask = Ht[5];
+    *ShortGi = ((Ht[2] | (Ht[3] << 8)) & RTW_HT_CAP_SGI_20) != 0;
+    return TRUE;
+}
+
+static
+ULONG
+RtwAppendHt(
+    _Out_writes_bytes_(2 + DOT11_HT_CAPABILITIES_LENGTH + 9) PUCHAR Out)
+{
+    ULONG Length = 0;
+
+    Out[Length++] = DOT11_IE_HT_CAPABILITIES;
+    Out[Length++] = DOT11_HT_CAPABILITIES_LENGTH;
+    RtlZeroMemory(Out + Length, DOT11_HT_CAPABILITIES_LENGTH);
+    Out[Length + 0] = (UCHAR)RTW_HT_CAP_INFO;
+    Out[Length + 1] = (UCHAR)(RTW_HT_CAP_INFO >> 8);
+    Out[Length + 2] = RTW_HT_AMPDU_PARAMS;
+    Out[Length + 3] = 0xFF;
+    Out[Length + 15] = 0x01;
+    Length += DOT11_HT_CAPABILITIES_LENGTH;
+
+    Out[Length++] = DOT11_IE_VENDOR;
+    Out[Length++] = 7;
+    Out[Length++] = 0x00;
+    Out[Length++] = 0x50;
+    Out[Length++] = 0xF2;
+    Out[Length++] = 0x02;
+    Out[Length++] = 0x00;
+    Out[Length++] = 0x01;
+    Out[Length++] = 0x00;
+    ASSERT(Length == 2 + DOT11_HT_CAPABILITIES_LENGTH + 9);
+    return Length;
 }
 
 static
@@ -574,6 +650,36 @@ RtwMlmeReceive(
             break;
 
         case DOT11_SUBTYPE_ACTION:
+            if (Length >= DOT11_HEADER_LENGTH + 9 &&
+                Body[0] == RTW_ACTION_BLOCK_ACK && Body[1] == RTW_ADDBA_REQUEST &&
+                (!Pmf || Protected) &&
+                Adapter->LinkState == RtwLinkAssociated &&
+                RtlEqualMemory(Frame + 10, Adapter->ConnectedBssid, RTW_ADDRESS_LENGTH))
+            {
+                UCHAR Response[DOT11_HEADER_LENGTH + 9];
+                ULONG ResponseLength;
+                USHORT Parameters = (USHORT)(Body[3] | (Body[4] << 8));
+                USHORT Buffers = Parameters >> 6;
+
+                if (!Buffers || Buffers > RTW_BA_BUFFER_SIZE)
+                    Buffers = RTW_BA_BUFFER_SIZE;
+                Parameters = (USHORT)((Parameters & 0x003E) | (Buffers << 6));
+                ResponseLength = RtwBuildHeader(Adapter, Response, DOT11_SUBTYPE_ACTION,
+                                               Adapter->ConnectedBssid, Adapter->ConnectedBssid);
+                Response[ResponseLength++] = RTW_ACTION_BLOCK_ACK;
+                Response[ResponseLength++] = RTW_ADDBA_RESPONSE;
+                Response[ResponseLength++] = Body[2];
+                Response[ResponseLength++] = 0;
+                Response[ResponseLength++] = 0;
+                Response[ResponseLength++] = (UCHAR)Parameters;
+                Response[ResponseLength++] = (UCHAR)(Parameters >> 8);
+                Response[ResponseLength++] = Body[5];
+                Response[ResponseLength++] = Body[6];
+                ASSERT(ResponseLength == sizeof(Response));
+                RtwSendManagement(Adapter, Response, ResponseLength);
+                DPRINT1("RTW8821CE: accepted block ack TID %u, %u buffers\n", (Parameters >> 2) & 0xF, Buffers);
+                break;
+            }
             if (Length >= DOT11_HEADER_LENGTH + 4 &&
                 Body[0] == RTW_ACTION_SA_QUERY &&
                 Pmf && Protected &&
@@ -1289,7 +1395,7 @@ RtwAssociate(
     _In_ PRTW_ADAPTER Adapter,
     _In_ PRTW_BSS Bss)
 {
-    UCHAR Frame[DOT11_HEADER_LENGTH + 4 + 2 + DOT11_SSID_MAX_LENGTH + 32 + 24 + 3];
+    UCHAR Frame[DOT11_HEADER_LENGTH + 4 + 2 + DOT11_SSID_MAX_LENGTH + 32 + 24 + 3 + 2 + DOT11_HT_CAPABILITIES_LENGTH + 9];
     ULONG Length, BodyStart, Attempt, Comebacks = 0;
     USHORT Capability;
     BOOLEAN Secure = Adapter->AuthAlgorithm == DOT11_AUTH_ALGO_RSNA_PSK ||
@@ -1316,6 +1422,10 @@ RtwAssociate(
         Length += RtwAppendRates(Adapter, Frame + Length);
         if (Secure)
             Length += RtwBuildRsnIe(Adapter, Frame + Length);
+        Adapter->HtLink = (!Secure || Adapter->UnicastCipher == DOT11_CIPHER_ALGO_CCMP) &&
+                          RtwBssHt(Bss, &Adapter->HtMcsMask, &Adapter->HtShortGi);
+        if (Adapter->HtLink)
+            Length += RtwAppendHt(Frame + Length);
         if (Adapter->AuthAlgorithm == DOT11_AUTH_ALGO_WPA3_SAE && Adapter->SaeH2e)
         {
             Frame[Length++] = RTW_EID_RSNXE;
@@ -1596,7 +1706,8 @@ RtwDoConnect(
         DPRINT1("RTW8821CE: management frame protection %s\n", Adapter->PmfActive ? "active" : "off");
 
         RtwVifSetLink(Adapter, Bss->Bssid, TRUE, Adapter->AssociationId, Bss->BeaconPeriod);
-        RtwVifSetRates(Adapter, RtwBssRateMask(Bss));
+        RtwVifSetRates(Adapter, RtwBssRateMask(Bss), Adapter->HtLink ? Adapter->HtMcsMask : 0, Adapter->HtShortGi);
+        DPRINT1("RTW8821CE: HT %s, MCS 0x%02x\n", Adapter->HtLink ? "on" : "off", Adapter->HtMcsMask);
         RtwSetRxFilter(Adapter, FALSE);
         RtwIndicateAssociationCompletion(Adapter, Bss->Bssid, DOT11_ASSOC_STATUS_SUCCESS);
         RtwReleaseHeldReceives(Adapter, TRUE);

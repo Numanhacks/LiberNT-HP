@@ -89,6 +89,8 @@ typedef struct _RTW_TX_INFO
     UCHAR Qsel;
     UCHAR Rate;
     UCHAR RateId;
+    UCHAR MacId;
+    BOOLEAN FirmwareRate;
 } RTW_TX_INFO, *PRTW_TX_INFO;
 
 typedef const RTW_TX_INFO *PCRTW_TX_INFO;
@@ -165,6 +167,17 @@ RtwTxSelect(
     _In_ LONG Rssi,
     _In_ BOOLEAN Band5G,
     _Out_ PRTW_TX_INFO Info);
+
+VOID
+RtwTxUseFirmwareRate(
+    _In_reads_bytes_(Length) const UCHAR *Frame,
+    _In_ ULONG Length,
+    _In_ ULONG HeaderLength,
+    _In_ BOOLEAN Management,
+    _In_ UCHAR MacId,
+    _In_ UCHAR RateId,
+    _In_ UCHAR HighestRate,
+    _Inout_ PRTW_TX_INFO Info);
 
 BOOLEAN
 RtwReadInterrupts(

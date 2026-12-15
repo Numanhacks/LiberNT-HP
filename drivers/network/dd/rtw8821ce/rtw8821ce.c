@@ -626,6 +626,28 @@ RtwServiceHardware(
 
 static
 VOID
+RtwReportSignal(
+    _In_ PRTW_ADAPTER Adapter)
+{
+    UCHAR Command[RTW_H2C_SIZE];
+    ULONGLONG Now = KeQueryInterruptTime();
+
+    ASSERT(KeGetCurrentIrql() == PASSIVE_LEVEL);
+
+    if (!Adapter->RaActive || Now - Adapter->RssiReportTime < RTW_RSSI_REPORT_INTERVAL)
+        return;
+    KeWaitForSingleObject(&Adapter->TxLock, Executive, KernelMode, FALSE, NULL);
+    if (Adapter->RaActive)
+    {
+        RtwH2cRssi(Command, RTW_STATION_MACID, Adapter->ConnectedRssi);
+        RtwH2cSend(&Adapter->Io, &Adapter->H2cNextBox, Command);
+        Adapter->RssiReportTime = Now;
+    }
+    KeReleaseMutex(&Adapter->TxLock, FALSE);
+}
+
+static
+VOID
 NTAPI
 RtwWorkerThread(
     _In_ PVOID Context)
@@ -642,6 +664,7 @@ RtwWorkerThread(
         if (Adapter->WorkerStop)
             break;
         RtwServiceHardware(Adapter);
+        RtwReportSignal(Adapter);
     }
 
     KeSetEvent(&Adapter->WorkerStopped, IO_NO_INCREMENT, FALSE);
@@ -953,6 +976,9 @@ RtwTxFrame(
     KeWaitForSingleObject(&Adapter->TxLock, Executive, KernelMode, FALSE, NULL);
     RtwTxSelect(Frame, Length, RtwFrameHeaderLength(Frame, Length), Management, Adapter->TxRateMask,
                 Adapter->ConnectedRssi, Adapter->CurrentChannel > 14, &Info);
+    if (Adapter->RaActive)
+        RtwTxUseFirmwareRate(Frame, Length, RtwFrameHeaderLength(Frame, Length), Management, RTW_STATION_MACID,
+                             Adapter->Ra.RateId, Adapter->Ra.HighestRate, &Info);
     for (Wait = 0; ; Wait++)
     {
         Status = RtwTxQueueFrame(&Adapter->Io, Ring, Frame, Length, &Info);
@@ -981,7 +1007,19 @@ RtwVifSetLink(
     UNREFERENCED_PARAMETER(BeaconInterval);
 
     if (!Associated)
+    {
+        KeWaitForSingleObject(&Adapter->TxLock, Executive, KernelMode, FALSE, NULL);
         Adapter->TxRateMask = 0;
+        if (Adapter->RaActive)
+        {
+            UCHAR Command[RTW_H2C_SIZE];
+
+            Adapter->RaActive = FALSE;
+            RtwH2cMediaStatus(Command, RTW_STATION_MACID, FALSE);
+            RtwH2cSend(&Adapter->Io, &Adapter->H2cNextBox, Command);
+        }
+        KeReleaseMutex(&Adapter->TxLock, FALSE);
+    }
     if (Bssid)
         RtlCopyMemory(Adapter->Bssid, Bssid, RTW_ADDRESS_LENGTH);
     else
@@ -996,12 +1034,48 @@ RtwVifSetLink(
 NTSTATUS
 RtwVifSetRates(
     _In_ PRTW_ADAPTER Adapter,
-    _In_ ULONG RateMask)
+    _In_ ULONG RateMask,
+    _In_ UCHAR HtMcsMask,
+    _In_ BOOLEAN HtShortGi)
 {
+    UCHAR Command[RTW_H2C_SIZE];
+    RTW_RA_CONFIG Ra;
+    NTSTATUS Status;
+
+    ASSERT(KeGetCurrentIrql() == PASSIVE_LEVEL);
+
     RateMask &= RTW_RATE_MASK_CCK | RTW_RATE_MASK_OFDM;
     if (!RateMask)
         return STATUS_NOT_SUPPORTED;
+
+    KeWaitForSingleObject(&Adapter->TxLock, Executive, KernelMode, FALSE, NULL);
     Adapter->TxRateMask = RateMask;
-    DPRINT1("RTW8821CE: rates 0x%03lx, signal %ld dBm\n", RateMask, Adapter->ConnectedRssi);
+    ASSERT(!Adapter->RaActive);
+    if (RtwRaConfigure(RateMask, HtMcsMask, HtShortGi, Adapter->CurrentChannel > 14, &Ra))
+    {
+        RtwH2cMediaStatus(Command, RTW_STATION_MACID, TRUE);
+        Status = RtwH2cSend(&Adapter->Io, &Adapter->H2cNextBox, Command);
+        if (NT_SUCCESS(Status))
+        {
+            RtwH2cRaInfo(Command, RTW_STATION_MACID, &Ra);
+            Status = RtwH2cSend(&Adapter->Io, &Adapter->H2cNextBox, Command);
+        }
+        if (NT_SUCCESS(Status))
+        {
+            RtwH2cRssi(Command, RTW_STATION_MACID, Adapter->ConnectedRssi);
+            Status = RtwH2cSend(&Adapter->Io, &Adapter->H2cNextBox, Command);
+        }
+        if (NT_SUCCESS(Status))
+        {
+            Adapter->Ra = Ra;
+            Adapter->RaActive = TRUE;
+            Adapter->RssiReportTime = KeQueryInterruptTime();
+        }
+        DPRINT1("RTW8821CE: firmware rates 0x%05lx id %u sgi %u, 0x%08lx\n",
+                Ra.Mask, Ra.RateId, Ra.ShortGi, Status);
+    }
+    KeReleaseMutex(&Adapter->TxLock, FALSE);
+
+    DPRINT1("RTW8821CE: rates 0x%03lx, HT MCS 0x%02x, signal %ld dBm\n", RateMask, HtMcsMask, Adapter->ConnectedRssi);
     return STATUS_SUCCESS;
 }
