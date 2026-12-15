@@ -19,6 +19,9 @@ static const GUID processor_subgroup = {0x54533251, 0x82be, 0x4824, {0x96, 0xc1,
 static const GUID processor_minimum = {0x893dee8e, 0x2bef, 0x41e0, {0x89, 0xc6, 0xb5, 0x5d, 0x09, 0x29, 0x96, 0x4c}};
 static const GUID video_subgroup = {0x7516b95f, 0xf776, 0x4464, {0x8c, 0x53, 0x06, 0x16, 0x7f, 0x40, 0xcc, 0x99}};
 static const GUID video_powerdown_timeout = {0x3c0bc021, 0xc8a8, 0x4e07, {0xa9, 0x73, 0x6b, 0x14, 0xcb, 0xcb, 0x2b, 0x7e}};
+static const GUID power_saver_scheme = {0xa1841308, 0x3541, 0x4fab, {0xbc, 0x81, 0xf7, 0x15, 0x56, 0xf2, 0x0b, 0x4a}};
+static const GUID button_subgroup = {0x4f971e89, 0xeebd, 0x4455, {0xa8, 0xde, 0x9e, 0x59, 0x04, 0x0e, 0x73, 0x47}};
+static const GUID lid_close_action = {0x5ca83367, 0x6e45, 0x459f, {0xa2, 0x7b, 0x47, 0x6b, 0x1d, 0x01, 0xc9, 0x36}};
 static const GUID unknown_guid = {0xdeadbeef, 0x1234, 0x5678, {0x9a, 0xbc, 0xde, 0xf0, 0x12, 0x34, 0x56, 0x78}};
 static const GUID fixed_guid = {0x6c1b7a3e, 0x52d0, 0x4f7e, {0x9b, 0x1a, 0x3d, 0x41, 0x0e, 0x9c, 0x27, 0x55}};
 
@@ -237,6 +240,25 @@ static void test_delete_builtin(const GUID *original)
     LocalFree(backup);
 }
 
+static void test_lid_action(void)
+{
+    const GUID *schemes[] = { &balanced_scheme, &high_performance_scheme, &power_saver_scheme };
+    DWORD ret, value;
+    ULONG index;
+
+    for (index = 0; index < ARRAYSIZE(schemes); index++)
+    {
+        value = 0xdeadbeef;
+        ret = PowerReadACValueIndex(NULL, schemes[index], &button_subgroup, &lid_close_action, &value);
+        ok(ret == ERROR_SUCCESS, "scheme %lu: reading the AC lid action returned %lu\n", index, ret);
+        ok(value == 1, "scheme %lu: AC lid action is %lu\n", index, value);
+        value = 0xdeadbeef;
+        ret = PowerReadDCValueIndex(NULL, schemes[index], &button_subgroup, &lid_close_action, &value);
+        ok(ret == ERROR_SUCCESS, "scheme %lu: reading the DC lid action returned %lu\n", index, ret);
+        ok(value == 1, "scheme %lu: DC lid action is %lu\n", index, value);
+    }
+}
+
 START_TEST(PowerScheme)
 {
     GUID *original = NULL;
@@ -252,6 +274,7 @@ START_TEST(PowerScheme)
     test_duplicate_chain();
     test_caller_guid();
     test_delete_builtin(original);
+    test_lid_action();
 
     ret = PowerSetActiveScheme(NULL, original);
     ok(ret == ERROR_SUCCESS, "restoring the original scheme returned %lu\n", ret);
