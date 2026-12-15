@@ -314,6 +314,8 @@ option(ENABLE_RT2800USB "Whether to build the Ralink RT2870/RT2770 USB Wi-Fi dri
 
 option(ENABLE_RTW8852BS "Whether to build the Realtek RTL8852BS SDIO Wi-Fi driver." OFF)
 
+option(ENABLE_RTW8821CE "Whether to build the Realtek RTL8821CE PCIe Wi-Fi driver." OFF)
+
 set(RDPSERVER_CONFIG_DIR "" CACHE PATH
     "Directory with a private rdpserver.ini for the RDP console server")
 
