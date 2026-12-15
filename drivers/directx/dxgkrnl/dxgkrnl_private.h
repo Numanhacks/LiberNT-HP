@@ -809,6 +809,8 @@ struct _DXGKRNL_ADAPTER
     volatile LONG               BasicDisplayUiSuppressed;
     BOOLEAN                     IsBasicDisplayFallback;
     volatile LONG               MiniportStartFailed;
+    volatile LONG               FirstPresentSucceeded;
+    volatile LONG               BasicDisplayFallbackTriggered;
     BOOLEAN                     StartDeferred;
     PCM_RESOURCE_LIST           DeferredResources;
     PCM_RESOURCE_LIST           DeferredTranslatedResources;
@@ -4239,6 +4241,12 @@ DxgkVidPnAnySourceExclusivelyOwned(VOID);
 NTSTATUS
 DxgkDisplayRegister(
     _In_ PDXGKRNL_ADAPTER Adapter);
+
+BOOLEAN
+DxgkActivateBasicDisplayFallback(
+    _In_ PDXGKRNL_ADAPTER FailedAdapter,
+    _In_ DXGK_FALLBACK_FAILURE_STAGE Stage,
+    _In_ NTSTATUS FailureStatus);
 
 NTSTATUS
 DxgkDisplayEstablishInitialMode(

@@ -3,6 +3,8 @@
 # PURPOSE:     DirectX graphics kernel host regression tests
 # COPYRIGHT:   Copyright 2026 Ahmed ARIF <arif.ing@outlook.com>
 
+add_executable(dxgkrnl_fallback_test dxgkrnl-fallback-test.c)
+add_test(NAME dxgkrnl.basicdisplay_fallback COMMAND dxgkrnl_fallback_test)
 add_executable(v3d42_ct1_test v3d42-ct1-test.c)
 add_test(NAME dxgkrnl.v3d42_ct1 COMMAND v3d42_ct1_test)
 add_executable(v3d42_phase_test v3d42-phase-test.c)

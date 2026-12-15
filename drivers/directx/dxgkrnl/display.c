@@ -3992,6 +3992,8 @@ Cleanup:
         (VOID)DxgkCollectAdapterDiagnosticInfo(
                   Adapter,
                   DXGK_DI_BLACKSCREEN);
+        if (Adapter->State == DxgkAdapterStateStarted)
+            (VOID)DxgkActivateBasicDisplayFallback(Adapter, DxgkFallbackFailureFirstModeSet, Status);
     }
     return Status;
 }

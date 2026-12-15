@@ -1265,6 +1265,146 @@ DxgkpFallbackYieldsDisplay(
  * A restartable failure starts the retained BasicDisplay FDO again while the
  * ownership mutex excludes a second claimant. KMUTEX recursion permits the
  * fallback's AcquirePostDisplayOwnership callback on this same thread. */
+static BOOLEAN
+DxgkpIsBaseVideoMode(VOID)
+{
+    static LONG CachedState = -1;
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    UNICODE_STRING KeyName;
+    UNICODE_STRING ValueName;
+    HANDLE KeyHandle = NULL;
+    UCHAR Buffer[512];
+    PKEY_VALUE_PARTIAL_INFORMATION ValueInfo = (PKEY_VALUE_PARTIAL_INFORMATION)Buffer;
+    ULONG ResultLength = 0;
+    BOOLEAN BaseVideo = FALSE;
+    LONG Current;
+    NTSTATUS Status;
+
+    PAGED_CODE();
+
+    Current = InterlockedCompareExchange(&CachedState, -1, -1);
+    if (Current >= 0)
+        return Current != 0;
+
+    RtlInitUnicodeString(&KeyName, L"\\Registry\\Machine\\System\\CurrentControlSet\\Control");
+    InitializeObjectAttributes(&ObjectAttributes, &KeyName, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
+    Status = ZwOpenKey(&KeyHandle, KEY_READ, &ObjectAttributes);
+    if (NT_SUCCESS(Status))
+    {
+        RtlInitUnicodeString(&ValueName, L"SystemStartOptions");
+        Status = ZwQueryValueKey(KeyHandle, &ValueName, KeyValuePartialInformation, ValueInfo, sizeof(Buffer) - sizeof(WCHAR), &ResultLength);
+        if (NT_SUCCESS(Status) && ValueInfo->Type == REG_SZ && ValueInfo->DataLength >= sizeof(WCHAR))
+        {
+            PWCHAR Text = (PWCHAR)ValueInfo->Data;
+            Text[ValueInfo->DataLength / sizeof(WCHAR)] = UNICODE_NULL;
+            BaseVideo = DxgkPostDisplayCoreIsBaseVideoOption(Text);
+        }
+        ZwClose(KeyHandle);
+    }
+
+    InterlockedExchange(&CachedState, BaseVideo ? 1 : 0);
+    return BaseVideo;
+}
+
+BOOLEAN
+DxgkActivateBasicDisplayFallback(
+    _In_ PDXGKRNL_ADAPTER FailedAdapter,
+    _In_ DXGK_FALLBACK_FAILURE_STAGE Stage,
+    _In_ NTSTATUS FailureStatus)
+{
+    PLIST_ENTRY Entry;
+    PDXGKRNL_ADAPTER FallbackAdapter = NULL;
+    PDEVICE_OBJECT FallbackDeviceObject = NULL;
+    PDEVICE_OBJECT OwnerDeviceObject = NULL;
+    PDXGKRNL_ADAPTER Owner;
+    BOOLEAN Activated = FALSE;
+    KIRQL OldIrql;
+    NTSTATUS RestoreStatus;
+
+    PAGED_CODE();
+    ASSERT(FailedAdapter != NULL);
+
+    if (!DxgkPostDisplayCoreShouldActivateFallback(
+            FailedAdapter->IsBasicDisplayFallback,
+            InterlockedCompareExchange(&FailedAdapter->FirstPresentSucceeded, 0, 0) != 0,
+            InterlockedCompareExchange(&FailedAdapter->BasicDisplayFallbackTriggered, 0, 0) != 0,
+            Stage,
+            FailureStatus))
+    {
+        return FALSE;
+    }
+
+    if (InterlockedCompareExchange(&FailedAdapter->BasicDisplayFallbackTriggered, 1, 0) != 0)
+        return FALSE;
+
+    KeAcquireSpinLock(&DxgkAdapterGlobalListLock, &OldIrql);
+    for (Entry = DxgkAdapterGlobalListHead.Flink;
+         Entry != &DxgkAdapterGlobalListHead;
+         Entry = Entry->Flink)
+    {
+        PDXGKRNL_ADAPTER Candidate = CONTAINING_RECORD(Entry, DXGKRNL_ADAPTER, GlobalAdapterListEntry);
+
+        if (Candidate == FailedAdapter || !Candidate->IsBasicDisplayFallback || Candidate->FunctionalDeviceObject == NULL)
+            continue;
+
+        if (!ExAcquireRundownProtection(&Candidate->RemoveRundownRef))
+            continue;
+
+        ObReferenceObject(Candidate->FunctionalDeviceObject);
+        FallbackAdapter = Candidate;
+        FallbackDeviceObject = Candidate->FunctionalDeviceObject;
+        break;
+    }
+    KeReleaseSpinLock(&DxgkAdapterGlobalListLock, OldIrql);
+
+    if (FallbackAdapter == NULL)
+    {
+        DXGKRNL_WARN("BASICDISPLAY_FALLBACK: adapter %p failed (stage=%d status=0x%08lX) but no BasicDisplay adapter is registered\n",
+                     FailedAdapter, (int)Stage, FailureStatus);
+        return FALSE;
+    }
+
+    if (DxgkDisplayMapsDesktop(FailedAdapter))
+        (VOID)DxgkDisplayDetachDesktop(FailedAdapter);
+    DxgkpClearPostDisplayOwner(FailedAdapter);
+
+    (VOID)KeWaitForSingleObject(&g_PostDisplayOwnershipMutex, Executive, KernelMode, FALSE, NULL);
+    Owner = DxgkpReferencePostDisplayOwner(&OwnerDeviceObject);
+    if (Owner == NULL || Owner == FailedAdapter)
+    {
+        if (Owner == FailedAdapter)
+            DxgkpClearPostDisplayOwner(FailedAdapter);
+
+        DxgkpSetBasicDisplayUiSuppressed(FallbackAdapter, FALSE);
+        DXGKRNL_WARN("BASICDISPLAY_FALLBACK: adapter %p failed (stage=%d status=0x%08lX); activating BasicDisplay adapter %p\n",
+                     FailedAdapter, (int)Stage, FailureStatus, FallbackAdapter);
+
+        if (FallbackAdapter->State != DxgkAdapterStateStarted)
+            RestoreStatus = DxgkAdapterStart(FallbackAdapter, NULL, NULL);
+        else
+            RestoreStatus = DxgkDisplayRegister(FallbackAdapter);
+
+        if (NT_SUCCESS(RestoreStatus))
+        {
+            Activated = TRUE;
+            DXGKRNL_WARN("BASICDISPLAY_FALLBACK: BasicDisplay adapter %p restored desktop scanout\n",
+                         FallbackAdapter);
+        }
+        else
+        {
+            DXGKRNL_ERR("BASICDISPLAY_FALLBACK: BasicDisplay adapter %p activation failed 0x%08lX\n",
+                        FallbackAdapter, RestoreStatus);
+        }
+    }
+    if (OwnerDeviceObject != NULL)
+        ObDereferenceObject(OwnerDeviceObject);
+    KeReleaseMutex(&g_PostDisplayOwnershipMutex, FALSE);
+
+    ExReleaseRundownProtection(&FallbackAdapter->RemoveRundownRef);
+    ObDereferenceObject(FallbackDeviceObject);
+    return Activated;
+}
+
 static VOID
 DxgkpCompletePostDisplayHandoff(
     _In_ PDXGKRNL_ADAPTER Claimant,
@@ -1291,6 +1431,8 @@ DxgkpCompletePostDisplayHandoff(
     if (Action == DxgkPostDisplayCompletionNone)
     {
         KeReleaseMutex(&g_PostDisplayOwnershipMutex, FALSE);
+        if (!NT_SUCCESS(StartStatus) && Restartable)
+            (VOID)DxgkActivateBasicDisplayFallback(Claimant, DxgkFallbackFailureStartDevice, StartStatus);
         return;
     }
 
@@ -8498,6 +8640,7 @@ DxgkCbEvalAcpiMethod(
     PIRP Irp;
     NTSTATUS Status;
     ULONG Signature = 0;
+    BOOLEAN SignatureRewritten = FALSE;
     ULONG ChildAcpiUid;
     ULONG IoControlCode;
     PVOID IoInputBuffer;
@@ -8531,6 +8674,7 @@ DxgkCbEvalAcpiMethod(
     }
 
     /* The public contract restores the caller's marker before returning. */
+    SignatureRewritten = DxgkPostDisplayCoreAcpiSignatureShouldRestore(Signature);
     AcpiInputBuffer->Signature = ACPI_EVAL_INPUT_BUFFER_COMPLEX_SIGNATURE;
 
     if (Adapter->PhysicalDeviceObject == NULL)
@@ -8617,6 +8761,8 @@ DxgkCbEvalAcpiMethod(
     }
 
 Done:
+    if (SignatureRewritten)
+        AcpiInputBuffer->Signature = Signature;
     DxgkpReportAcpiEval(Adapter,
                         DeviceUid,
                         Signature,
@@ -15158,13 +15304,24 @@ DxgkAdapterStart(
 
     if (DxgkpFallbackYieldsDisplay(Adapter))
     {
-        /* TODO: a retired fallback does not take the display back when the adapter holding it goes away */
         DxgkpSetBasicDisplayUiSuppressed(Adapter, TRUE);
         DXGKRNL_INFO("DISPLAY_BRIDGE: BasicDisplay adapter %p stays retired; "
                      "another adapter owns the desktop\n",
                      Adapter);
         return STATUS_SUCCESS;
     }
+
+    if (!Adapter->IsBasicDisplayFallback &&
+        (Adapter->MiniportContext == NULL || !Adapter->MiniportContext->IsBasicDisplayFallback) &&
+        DxgkpIsBaseVideoMode())
+    {
+        DXGKRNL_WARN("DxgkAdapterStart: BASEVIDEO active; skipping miniport adapter %p so BasicDisplay keeps the desktop\n",
+                     Adapter);
+        return STATUS_NOT_SUPPORTED;
+    }
+
+    InterlockedExchange(&Adapter->FirstPresentSucceeded, 0);
+    InterlockedExchange(&Adapter->BasicDisplayFallbackTriggered, 0);
 
     RtlZeroMemory(&Progress, sizeof(Progress));
     AdapterStart100ns = DxgkpTraceNow100ns();

@@ -3,6 +3,9 @@
 # PURPOSE:     Network debugger transport host tests
 # COPYRIGHT:   Copyright 2026 mikuta0407 <mikuta0407@mikuta0407.net>
 
+add_executable(kdlog_usb_test kdlog-usb-test.c)
+add_test(NAME kdnet.kdlog_usb COMMAND kdlog_usb_test)
+
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
     add_test(NAME kdnet.address_wait COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/address-wait-test.py

@@ -145,6 +145,8 @@ KdpAppendToLog(
 
     if (Locked)
         KdpReleaseLock(&KdpPrintSpinLock, OldIrql);
+
+    KdWakeBootLog();
 }
 
 /*

@@ -225,6 +225,10 @@ KdScreenIsBootLog(VOID);
 
 BOOLEAN
 NTAPI
+KdFileIsBootLog(VOID);
+
+BOOLEAN
+NTAPI
 KdShowShutdownLog(VOID);
 
 VOID

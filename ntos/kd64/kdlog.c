@@ -7,14 +7,16 @@
 
 #include <ntoskrnl.h>
 #include <ntdddisk.h>
+#include <ntddstor.h>
+#include "kdpriv.h"
+#include "kdlog_usb.h"
 #define NDEBUG
 #include <debug.h>
 #include <libernt/drivers/dumpstor.h>
 
 #define KDP_BOOT_LOG_CHUNK_SIZE (64 * 1024)
-#define KDP_BOOT_LOG_POLL_MS 250
-#define KDP_BOOT_LOG_REPORT_POLLS 40
-#define KDP_BOOT_LOG_FALLBACK_POLLS 120
+#define KDP_BOOT_LOG_REPORT_MS 10000U
+#define KDP_BOOT_LOG_FALLBACK_MS 30000U
 #define KDP_BOOT_LOG_RESERVE_SIZE (128 * 1024)
 #define KDP_BOOT_LOG_STOP_TIMEOUT_MS 5000
 #define KDP_BOOT_LOG_STAGING_SIZE (4 * 1024 * 1024)
@@ -34,7 +36,8 @@ static BOOLEAN KdpBootLogThreadStarted;
 static CHAR KdpBootLogFallbackName[128];
 static CHAR KdpBootLogDirectory[128];
 static NTSTATUS KdpBootLogLastStatus;
-static ULONG KdpBootLogWaitPolls;
+static ULONG KdpBootLogWaitMs;
+static ULONG KdpBootLogNextReportMs = KDP_BOOT_LOG_REPORT_MS;
 static BOOLEAN KdpBootLogListed;
 static CHAR KdpBootLogBuffer[KDP_BOOT_LOG_CHUNK_SIZE];
 static UCHAR KdpBootLogZeroes[KDP_BOOT_LOG_CHUNK_SIZE];
@@ -42,6 +45,10 @@ static ULONG64 KdpBootLogExtentBuffers[2][PAGE_SIZE / sizeof(ULONG64)];
 static KDP_BOOT_LOG_STATE KdpBootLogStates[2];
 static PKDP_BOOT_LOG_STATE volatile KdpBootLogPublished;
 static HANDLE KdpBootLogHandle;
+static HANDLE KdpBootLogUsbHandle;
+static ULONG64 KdpBootLogUsbWritten;
+static BOOLEAN KdpBootLogUsbDirty;
+static ULONG KdpBootLogUsbScanElapsedMs = KDP_BOOT_LOG_USB_SCAN_INTERVAL_MS;
 static PDEVICE_OBJECT KdpBootLogDevice;
 static LARGE_INTEGER KdpBootLogPartitionOffset;
 static ULONG KdpBootLogClusterSize;
@@ -63,12 +70,54 @@ static PCHAR KdpBootLogStaging;
 static ULONG KdpBootLogStaged;
 static ULONG64 KdpBootLogStagingLost;
 
+VOID
+NTAPI
+KdWakeBootLog(VOID)
+{
+    if (!KdpBootLogThreadStarted || KdpBootLogStopping || KdEnteredDebugger)
+        return;
+
+    if (KeGetCurrentIrql() < DISPATCH_LEVEL)
+        KeSetEvent(&KdpBootLogWake, IO_NO_INCREMENT, FALSE);
+}
+
+static VOID KdpBootLogAppendUsb(_In_reads_bytes_(Length) PCHAR Data, _In_ ULONG Length)
+{
+    IO_STATUS_BLOCK IoStatus;
+    LARGE_INTEGER Offset;
+    NTSTATUS Status;
+
+    PAGED_CODE();
+    ASSERT(Data != NULL);
+
+    if ((KdpBootLogUsbHandle == NULL) || (Length == 0))
+        return;
+
+    Offset.QuadPart = KdpBootLogUsbWritten;
+    Status = ZwWriteFile(KdpBootLogUsbHandle, NULL, NULL, NULL, &IoStatus, Data, Length, &Offset, NULL);
+    if (!NT_SUCCESS(Status))
+    {
+        ZwClose(KdpBootLogUsbHandle);
+        KdpBootLogUsbHandle = NULL;
+        KdpBootLogUsbWritten = 0;
+        KdpBootLogUsbDirty = FALSE;
+        return;
+    }
+
+    KdpBootLogUsbWritten += Length;
+    KdpBootLogUsbDirty = TRUE;
+}
+
 static NTSTATUS KdpBootLogAppend(_In_reads_bytes_(Length) PCHAR Data, _In_ ULONG Length)
 {
     IO_STATUS_BLOCK IoStatus;
     LARGE_INTEGER Offset;
     ULONG Keep;
     NTSTATUS Status;
+
+    PAGED_CODE();
+    ASSERT(KdpBootLogHandle != NULL);
+    ASSERT(Data != NULL);
 
     Offset.QuadPart = KdpBootLogWritten;
     Status = ZwWriteFile(KdpBootLogHandle, NULL, NULL, NULL, &IoStatus, Data, Length, &Offset, NULL);
@@ -85,6 +134,7 @@ static NTSTATUS KdpBootLogAppend(_In_reads_bytes_(Length) PCHAR Data, _In_ ULONG
             RtlCopyMemory(KdpBootLogTail + Keep - Length, Data, Length);
     }
 
+    KdpBootLogAppendUsb(Data, Length);
     return STATUS_SUCCESS;
 }
 
@@ -167,6 +217,133 @@ static VOID KdpBootLogTrim(VOID)
 }
 
 static NTSTATUS KdpBootLogOpen(VOID);
+static VOID KdpBootLogKeepPrevious(_In_ PCUNICODE_STRING FileName);
+
+static VOID KdpBootLogBackfillUsb(VOID)
+{
+    IO_STATUS_BLOCK IoStatus;
+    LARGE_INTEGER Offset;
+    ULONG64 Copied = 0;
+    ULONG Chunk;
+    NTSTATUS Status;
+
+    PAGED_CODE();
+    ASSERT(KdpBootLogUsbHandle != NULL);
+
+    if ((KdpBootLogHandle == NULL) || (KdpBootLogWritten == 0))
+        return;
+
+    while (Copied < KdpBootLogWritten)
+    {
+        Chunk = (ULONG)min((ULONG64)sizeof(KdpBootLogBuffer), KdpBootLogWritten - Copied);
+        Offset.QuadPart = Copied;
+        Status = ZwReadFile(KdpBootLogHandle, NULL, NULL, NULL, &IoStatus, KdpBootLogBuffer, Chunk, &Offset, NULL);
+        if (!NT_SUCCESS(Status) || (IoStatus.Information == 0))
+            break;
+
+        Chunk = (ULONG)IoStatus.Information;
+        KdpBootLogAppendUsb(KdpBootLogBuffer, Chunk);
+        if (KdpBootLogUsbHandle == NULL)
+            return;
+
+        Copied += Chunk;
+    }
+
+    if (KdpBootLogUsbDirty && NT_SUCCESS(ZwFlushBuffersFile(KdpBootLogUsbHandle, &IoStatus)))
+        KdpBootLogUsbDirty = FALSE;
+}
+
+static VOID KdpBootLogTryOpenUsb(VOID)
+{
+    STORAGE_PROPERTY_QUERY Query;
+    STORAGE_DEVICE_DESCRIPTOR DeviceDesc;
+    FILE_FS_DEVICE_INFORMATION FsDeviceInfo;
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    UNICODE_STRING DeviceName;
+    UNICODE_STRING DirName;
+    UNICODE_STRING FileName;
+    IO_STATUS_BLOCK IoStatus;
+    WCHAR DeviceText[64];
+    WCHAR DirText[96];
+    WCHAR FileText[128];
+    ULONG Disk;
+    ULONG Partition;
+    ULONG BusType;
+    HANDLE PartHandle;
+    HANDLE DirHandle;
+    HANDLE LogHandle;
+    NTSTATUS Status;
+
+    PAGED_CODE();
+    ASSERT(KdpBootLogUsbHandle == NULL);
+
+    if (!KdpBootLogShouldMirrorToUsb(KdFileIsBootLog()))
+        return;
+
+    for (Disk = 0; Disk < 16; ++Disk)
+    {
+        for (Partition = 1; Partition <= 32; ++Partition)
+        {
+            if (!NT_SUCCESS(RtlStringCbPrintfW(DeviceText, sizeof(DeviceText), L"\\Device\\Harddisk%lu\\Partition%lu", Disk, Partition)))
+                continue;
+
+            RtlInitUnicodeString(&DeviceName, DeviceText);
+            InitializeObjectAttributes(&ObjectAttributes, &DeviceName, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
+            Status = ZwOpenFile(&PartHandle, FILE_READ_ATTRIBUTES | SYNCHRONIZE, &ObjectAttributes, &IoStatus,
+                                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_SYNCHRONOUS_IO_NONALERT);
+            if (!NT_SUCCESS(Status))
+                break;
+
+            RtlZeroMemory(&FsDeviceInfo, sizeof(FsDeviceInfo));
+            Status = ZwQueryVolumeInformationFile(PartHandle, &IoStatus, &FsDeviceInfo, sizeof(FsDeviceInfo), FileFsDeviceInformation);
+
+            BusType = BusTypeUnknown;
+            RtlZeroMemory(&Query, sizeof(Query));
+            Query.PropertyId = StorageDeviceProperty;
+            Query.QueryType = PropertyStandardQuery;
+            RtlZeroMemory(&DeviceDesc, sizeof(DeviceDesc));
+            if (NT_SUCCESS(ZwDeviceIoControlFile(PartHandle, NULL, NULL, NULL, &IoStatus, IOCTL_STORAGE_QUERY_PROPERTY,
+                                                 &Query, sizeof(Query), &DeviceDesc, sizeof(DeviceDesc))))
+            {
+                BusType = (ULONG)DeviceDesc.BusType;
+            }
+            ZwClose(PartHandle);
+
+            if (!NT_SUCCESS(Status) || !KdpBootLogIsRemovableCandidate(FsDeviceInfo.Characteristics, BusType))
+                continue;
+
+            if (!KdpBootLogBuildUsbPaths(DeviceText, DirText, RTL_NUMBER_OF(DirText), FileText, RTL_NUMBER_OF(FileText)))
+                continue;
+
+            RtlInitUnicodeString(&DirName, DirText);
+            InitializeObjectAttributes(&ObjectAttributes, &DirName, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
+            Status = ZwOpenFile(&DirHandle, FILE_LIST_DIRECTORY | SYNCHRONIZE, &ObjectAttributes, &IoStatus,
+                                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT);
+            if (!NT_SUCCESS(Status))
+                continue;
+            ZwClose(DirHandle);
+
+            RtlInitUnicodeString(&FileName, FileText);
+            KdpBootLogKeepPrevious(&FileName);
+
+            InitializeObjectAttributes(&ObjectAttributes, &FileName, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
+            Status = ZwCreateFile(&LogHandle, FILE_WRITE_DATA | SYNCHRONIZE, &ObjectAttributes, &IoStatus, NULL,
+                                  FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_OVERWRITE_IF,
+                                  FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_SEQUENTIAL_ONLY | FILE_WRITE_THROUGH,
+                                  NULL, 0);
+            if (!NT_SUCCESS(Status))
+                continue;
+
+            KdpBootLogUsbHandle = LogHandle;
+            KdpBootLogUsbWritten = 0;
+            KdpBootLogUsbDirty = FALSE;
+            KdpBootLogBackfillUsb();
+            DPRINT1("KD: Mirroring boot log to %wZ\n", &FileName);
+            return;
+        }
+    }
+}
 
 static VOID KdpBootLogStage(VOID)
 {
@@ -217,11 +394,14 @@ static VOID NTAPI KdpBootLogThread(_In_ PVOID Context)
     ULONG64 ReserveEnd;
     ULONG64 Lost;
     ULONG Length;
+    ULONG PollMs;
+    ULONG IdlePolls = 0;
     BOOLEAN Dirty = FALSE;
+    BOOLEAN MirrorUsb;
 
     UNREFERENCED_PARAMETER(Context);
 
-    Interval.QuadPart = -10000LL * KDP_BOOT_LOG_POLL_MS;
+    MirrorUsb = KdpBootLogShouldMirrorToUsb(KdFileIsBootLog());
     for (;;)
     {
         if (KdpBootLogHandle == NULL)
@@ -238,20 +418,32 @@ static VOID NTAPI KdpBootLogThread(_In_ PVOID Context)
             {
                 KdpBootLogStage();
             }
-            if (!KdpBootLogStopping && ++KdpBootLogWaitPolls % KDP_BOOT_LOG_REPORT_POLLS == 0)
+            if (!KdpBootLogStopping)
             {
-                DPRINT1("KD: Boot log %s still not opened after %lu s (0x%08lx)\n", KdpBootLogName,
-                        KdpBootLogWaitPolls * KDP_BOOT_LOG_POLL_MS / 1000, KdpBootLogLastStatus);
-                if (KdpBootLogWaitPolls >= KDP_BOOT_LOG_FALLBACK_POLLS && KdpBootLogPath[0] && KdpBootLogFallbackName[0])
+                KdpBootLogWaitMs += KDP_BOOT_LOG_IDLE_POLL_MS;
+                if (KdpBootLogWaitMs >= KdpBootLogNextReportMs)
                 {
-                    DPRINT1("KD: Boot log goes to %s instead of %s\n", KdpBootLogFallbackName, KdpBootLogPath);
-                    KdpBootLogPath[0] = ANSI_NULL;
-                    RtlStringCbCopyA(KdpBootLogName, sizeof(KdpBootLogName), KdpBootLogFallbackName);
-                    continue;
+                    KdpBootLogNextReportMs += KDP_BOOT_LOG_REPORT_MS;
+                    DPRINT1("KD: Boot log %s still not opened after %lu s (0x%08lx)\n", KdpBootLogName,
+                            KdpBootLogWaitMs / 1000, KdpBootLogLastStatus);
+                    if (KdpBootLogWaitMs >= KDP_BOOT_LOG_FALLBACK_MS && KdpBootLogPath[0] && KdpBootLogFallbackName[0])
+                    {
+                        DPRINT1("KD: Boot log goes to %s instead of %s\n", KdpBootLogFallbackName, KdpBootLogPath);
+                        KdpBootLogPath[0] = ANSI_NULL;
+                        RtlStringCbCopyA(KdpBootLogName, sizeof(KdpBootLogName), KdpBootLogFallbackName);
+                        continue;
+                    }
                 }
             }
+            Interval.QuadPart = -10000LL * KDP_BOOT_LOG_IDLE_POLL_MS;
             KeWaitForSingleObject(&KdpBootLogWake, Executive, KernelMode, FALSE, &Interval);
             continue;
+        }
+
+        if (KdpBootLogShouldScanUsb(MirrorUsb, KdpBootLogUsbHandle != NULL, KdpBootLogUsbScanElapsedMs))
+        {
+            KdpBootLogUsbScanElapsedMs = 0;
+            KdpBootLogTryOpenUsb();
         }
 
         Length = KdpCopyPrintBufferFrom(&KdpBootLogPosition, KdpBootLogBuffer, sizeof(KdpBootLogBuffer), &Lost);
@@ -267,6 +459,13 @@ static VOID NTAPI KdpBootLogThread(_In_ PVOID Context)
 
         if (KdpBootLogStopping)
         {
+            if (KdpBootLogUsbHandle != NULL)
+            {
+                ZwFlushBuffersFile(KdpBootLogUsbHandle, &IoStatus);
+                ZwClose(KdpBootLogUsbHandle);
+                KdpBootLogUsbHandle = NULL;
+                KdpBootLogUsbDirty = FALSE;
+            }
             KdpBootLogTrim();
             ZwFlushBuffersFile(KdpBootLogHandle, &IoStatus);
             ZwClose(KdpBootLogHandle);
@@ -288,13 +487,28 @@ static VOID NTAPI KdpBootLogThread(_In_ PVOID Context)
         if (Dirty && NT_SUCCESS(ZwFlushBuffersFile(KdpBootLogHandle, &IoStatus)))
             Dirty = FALSE;
 
+        if ((KdpBootLogUsbHandle != NULL) && KdpBootLogUsbDirty &&
+            NT_SUCCESS(ZwFlushBuffersFile(KdpBootLogUsbHandle, &IoStatus)))
+        {
+            KdpBootLogUsbDirty = FALSE;
+        }
+
         if (!Dirty && (KdpBootLogDevice != NULL))
             KdpBootLogPublish();
 
         if (Length == sizeof(KdpBootLogBuffer))
             continue;
 
+        if ((Length != 0) || (Lost != 0))
+            IdlePolls = 0;
+        else if (IdlePolls < KDP_BOOT_LOG_IDLE_POLLS)
+            IdlePolls++;
+
+        PollMs = KdpBootLogNextPollMs((BOOLEAN)((Length != 0) || (Lost != 0)), IdlePolls);
+        Interval.QuadPart = -10000LL * PollMs;
         KeWaitForSingleObject(&KdpBootLogWake, Executive, KernelMode, FALSE, &Interval);
+        if (MirrorUsb && (KdpBootLogUsbHandle == NULL))
+            KdpBootLogUsbScanElapsedMs += PollMs;
     }
 }
 
@@ -531,7 +745,7 @@ static BOOLEAN KdpBootLogResolveGpt(VOID)
                                            &PartitionInfo, sizeof(PartitionInfo));
             ZwClose(Handle);
             if (!KdpBootLogListed && NT_SUCCESS(Status) && PartitionInfo.PartitionStyle == PARTITION_STYLE_GPT &&
-                KdpBootLogWaitPolls == KDP_BOOT_LOG_REPORT_POLLS)
+                KdpBootLogWaitMs >= KDP_BOOT_LOG_REPORT_MS)
             {
                 DPRINT1("KD: %wZ is GPT partition {%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}\n", &DeviceName,
                         PartitionInfo.Gpt.PartitionId.Data1, PartitionInfo.Gpt.PartitionId.Data2,
@@ -551,7 +765,7 @@ static BOOLEAN KdpBootLogResolveGpt(VOID)
             }
         }
     }
-    if (KdpBootLogWaitPolls == KDP_BOOT_LOG_REPORT_POLLS)
+    if (KdpBootLogWaitMs >= KDP_BOOT_LOG_REPORT_MS)
         KdpBootLogListed = TRUE;
     return FALSE;
 }

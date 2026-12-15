@@ -447,4 +447,11 @@ KdScreenIsBootLog(VOID)
     return KdpDebugMode.Screen;
 }
 
+BOOLEAN
+NTAPI
+KdFileIsBootLog(VOID)
+{
+    return KdpDebugMode.File;
+}
+
 /* EOF */

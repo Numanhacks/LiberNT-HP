@@ -1666,7 +1666,13 @@ DxgkPresentScanOutSourcePrimary(
     Status = DxgkpProgramScanoutViaMpo(Adapter, Allocation, VidPnSourceId, PrimaryAddress, PresentId,
                                        D3DDDI_FLIPINTERVAL_IMMEDIATE, Width, Height);
     if (Status != STATUS_NOT_SUPPORTED)
+    {
+        if (NT_SUCCESS(Status))
+            InterlockedExchange(&Adapter->FirstPresentSucceeded, 1);
+        else
+            (VOID)DxgkActivateBasicDisplayFallback(Adapter, DxgkFallbackFailureFirstPresent, Status);
         return Status;
+    }
     if (DXGK_CB_FULL(Adapter, DxgkDdiSetVidPnSourceAddress) == NULL)
         return STATUS_NOT_SUPPORTED;
 
@@ -1688,6 +1694,10 @@ DxgkPresentScanOutSourcePrimary(
         DxgkReleaseKmdCall(Adapter);
     }
     ExFreePoolWithTag(SetSourceAddress, TAG_DXGK_PRESENT);
+    if (NT_SUCCESS(Status))
+        InterlockedExchange(&Adapter->FirstPresentSucceeded, 1);
+    else
+        (VOID)DxgkActivateBasicDisplayFallback(Adapter, DxgkFallbackFailureFirstPresent, Status);
     return Status;
 }
 

@@ -28,6 +28,13 @@ KdScreenIsBootLog(VOID)
     return FALSE;
 }
 
+BOOLEAN
+NTAPI
+KdFileIsBootLog(VOID)
+{
+    return FALSE;
+}
+
 VOID
 NTAPI
 KdSystemRootAvailable(VOID)

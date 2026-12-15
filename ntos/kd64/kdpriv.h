@@ -318,6 +318,12 @@ KdpReleaseLock(
     _In_ PKSPIN_LOCK SpinLock,
     _In_ KIRQL OldIrql);
 
+/* kdlog.c */
+
+VOID
+NTAPI
+KdWakeBootLog(VOID);
+
 /* The scratch space every request body and every reply body is built in */
 extern CHAR KdpResponseBuffer[KDP_RESPONSE_SIZE];
 

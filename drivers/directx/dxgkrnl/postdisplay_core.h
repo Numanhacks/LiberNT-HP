@@ -8,8 +8,10 @@
 #ifndef _DXGK_POSTDISPLAY_CORE_H_
 #define _DXGK_POSTDISPLAY_CORE_H_
 
+#ifndef DXGK_HOST_TEST
 #include <ntddk.h>
 #include <dispmprt.h>
+#endif
 
 typedef enum _DXGK_POST_DISPLAY_COMPLETION_ACTION
 {
@@ -405,6 +407,95 @@ DxgkPostDisplayCoreUefiUnblockDeferred(
 {
     ASSERT(Irql <= DISPATCH_LEVEL);
     return Irql > APC_LEVEL;
+}
+
+typedef enum _DXGK_FALLBACK_FAILURE_STAGE
+{
+    DxgkFallbackFailureStartDevice = 0,
+    DxgkFallbackFailureFirstModeSet,
+    DxgkFallbackFailureFirstPresent
+} DXGK_FALLBACK_FAILURE_STAGE;
+
+FORCEINLINE
+BOOLEAN
+DxgkPostDisplayCoreShouldActivateFallback(
+    _In_ BOOLEAN IsBasicDisplayFallback,
+    _In_ BOOLEAN FirstPresentSucceeded,
+    _In_ BOOLEAN FallbackAlreadyTriggered,
+    _In_ DXGK_FALLBACK_FAILURE_STAGE Stage,
+    _In_ NTSTATUS FailureStatus)
+{
+    ASSERT(Stage <= DxgkFallbackFailureFirstPresent);
+
+    if (NT_SUCCESS(FailureStatus) ||
+        IsBasicDisplayFallback ||
+        FallbackAlreadyTriggered ||
+        FailureStatus == STATUS_DELETE_PENDING)
+    {
+        return FALSE;
+    }
+
+    if (Stage == DxgkFallbackFailureStartDevice)
+        return TRUE;
+
+    if (FailureStatus == STATUS_NOT_SUPPORTED)
+        return FALSE;
+
+    return !FirstPresentSucceeded;
+}
+
+FORCEINLINE
+BOOLEAN
+DxgkPostDisplayCoreAcpiSignatureShouldRestore(
+    _In_ ULONG OriginalSignature)
+{
+    return OriginalSignature == DXGK_ACPI_PASS_ARGS_TO_CHILDREN ||
+           OriginalSignature == DXGK_ACPI_USE_ACPI_UID;
+}
+
+FORCEINLINE
+BOOLEAN
+DxgkPostDisplayCoreIsBaseVideoOption(
+    _In_opt_ PCWSTR Options)
+{
+    static const WCHAR Token[] = L"BASEVIDEO";
+    const WCHAR *Cursor;
+    SIZE_T Index;
+
+    if (Options == NULL)
+        return FALSE;
+
+    Cursor = Options;
+    while (*Cursor != L'\0')
+    {
+        while (*Cursor == L' ' || *Cursor == L'\t' || *Cursor == L'/')
+            Cursor++;
+        if (*Cursor == L'\0')
+            break;
+
+        Index = 0;
+        while (Token[Index] != L'\0' && Cursor[Index] != L'\0')
+        {
+            WCHAR Ch = Cursor[Index];
+            if (Ch >= L'a' && Ch <= L'z')
+                Ch = (WCHAR)(Ch - L'a' + L'A');
+            if (Ch != Token[Index])
+                break;
+            Index++;
+        }
+
+        if (Token[Index] == L'\0' &&
+            (Cursor[Index] == L'\0' || Cursor[Index] == L' ' ||
+             Cursor[Index] == L'\t' || Cursor[Index] == L'/'))
+        {
+            return TRUE;
+        }
+
+        while (*Cursor != L'\0' && *Cursor != L' ' && *Cursor != L'\t' && *Cursor != L'/')
+            Cursor++;
+    }
+
+    return FALSE;
 }
 
 #endif /* _DXGK_POSTDISPLAY_CORE_H_ */
