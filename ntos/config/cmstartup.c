@@ -895,8 +895,13 @@ CmpWriteVersionData(
     Minor.Length = 0;
     Minor.MaximumLength = sizeof(MinorBuffer);
 
-    if (NT_SUCCESS(RtlIntegerToUnicodeString(NtMajorVersion, 10, &Text)) &&
-        NT_SUCCESS(RtlIntegerToUnicodeString(NtMinorVersion, 10, &Minor)))
+    if (NtMajorVersion >= 10)
+    {
+        UNICODE_STRING CompatVersion = RTL_CONSTANT_STRING(L"6.3");
+        CmpWriteStringValue(KeyHandle, L"CurrentVersion", &CompatVersion);
+    }
+    else if (NT_SUCCESS(RtlIntegerToUnicodeString(NtMajorVersion, 10, &Text)) &&
+             NT_SUCCESS(RtlIntegerToUnicodeString(NtMinorVersion, 10, &Minor)))
     {
         RtlAppendUnicodeToString(&Text, L".");
         RtlAppendUnicodeStringToString(&Text, &Minor);
@@ -907,6 +912,7 @@ CmpWriteVersionData(
     CmpWriteNumberAsString(KeyHandle, L"CurrentBuild", NtBuildNumber & 0xFFFF);
     CmpWriteDwordValue(KeyHandle, L"CurrentMajorVersionNumber", NtMajorVersion);
     CmpWriteDwordValue(KeyHandle, L"CurrentMinorVersionNumber", NtMinorVersion);
+    CmpWriteDwordValue(KeyHandle, L"UBR", VER_PRODUCTBUILD_QFE);
     CmpWriteStringValue(KeyHandle, L"CurrentType", &KernelType);
 
     RtlInitAnsiString(&Narrow, NtBuildLab);
@@ -914,6 +920,7 @@ CmpWriteVersionData(
     if (NT_SUCCESS(RtlAnsiStringToUnicodeString(&BuildLab, &Narrow, TRUE)))
     {
         CmpWriteStringValue(KeyHandle, L"BuildLab", &BuildLab);
+        CmpWriteStringValue(KeyHandle, L"BuildLabEx", &BuildLab);
         RtlFreeUnicodeString(&BuildLab);
     }
 
