@@ -83,6 +83,7 @@ option(HOST_TEST_KDNET "Run native network debugger transport tests" ON)
 option(HOST_TEST_TASKMGR11 "Run native Task Manager tests" ON)
 option(HOST_TEST_LNTUI "Run native LntUI framework tests" ON)
 option(HOST_TEST_SETUPAPI "Run native device installation tests" ON)
+option(HOST_TEST_DISKMGMT "Build native Disk Management theme tests" ON)
 
 if(BUILD_TESTING AND HOST_TEST_DHCPCSVC)
     add_subdirectory(dhcpcsvc)
@@ -259,6 +260,10 @@ endif()
 
 if(BUILD_TESTING AND HOST_TEST_MSCOREE)
     add_subdirectory(mscoree)
+endif()
+
+if(BUILD_TESTING AND HOST_TEST_DISKMGMT)
+    add_subdirectory(diskmgmt)
 endif()
 
 if(BUILD_TESTING AND HOST_TEST_MSGINA)
