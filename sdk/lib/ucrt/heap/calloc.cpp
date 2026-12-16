@@ -22,6 +22,9 @@ extern "C" _CRT_HYBRIDPATCHABLE __declspec(noinline) _CRTRESTRICT void* __cdecl 
     size_t const size
     )
 {
+    volatile int extra_instructions_for_patching_libraries = 0;
+    (void) extra_instructions_for_patching_libraries;
+
     #ifdef _DEBUG
     return _calloc_dbg(count, size, _NORMAL_BLOCK, nullptr, 0);
     #else

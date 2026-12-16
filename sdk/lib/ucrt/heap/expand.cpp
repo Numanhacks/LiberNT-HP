@@ -92,6 +92,9 @@ extern "C" __declspec(noinline) void* __cdecl _expand_base(void* const block, si
 // with either other function or vice versa.
 extern "C" _CRT_HYBRIDPATCHABLE __declspec(noinline) void* __cdecl _expand(void* const block, size_t const size)
 {
+    volatile int extra_instructions_for_patching_libraries = 0;
+    (void) extra_instructions_for_patching_libraries;
+
     #ifdef _DEBUG
     return _expand_dbg(block, size, _NORMAL_BLOCK, nullptr, 0);
     #else

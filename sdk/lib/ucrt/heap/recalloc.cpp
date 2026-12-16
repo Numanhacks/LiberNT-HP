@@ -62,6 +62,9 @@ extern "C" __declspec(noinline) _CRTRESTRICT void* __cdecl _recalloc(
     size_t const size
     )
 {
+    volatile int extra_instructions_for_patching_libraries = 0;
+    (void) extra_instructions_for_patching_libraries;
+
     #ifdef _DEBUG
     return _recalloc_dbg(block, count, size, _NORMAL_BLOCK, nullptr, 0);
     #else

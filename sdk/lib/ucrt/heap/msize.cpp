@@ -34,6 +34,9 @@ extern "C" __declspec(noinline) size_t __cdecl _msize_base(void* const block) no
 // with either other function or vice versa.
 extern "C" _CRT_HYBRIDPATCHABLE __declspec(noinline) size_t __cdecl _msize(void* const block)
 {
+    volatile int extra_instructions_for_patching_libraries = 0;
+    (void) extra_instructions_for_patching_libraries;
+
     #ifdef _DEBUG
     return _msize_dbg(block, _NORMAL_BLOCK);
     #else
