@@ -87,6 +87,25 @@ WlanSvcRequestScan(VOID)
         SetEvent(ScanRequestEvent);
 }
 
+static BOOL
+WlanSvcShouldScanInterface(
+    BOOL RadioOn,
+    WLAN_INTERFACE_STATE State,
+    BOOL ExplicitRequest)
+{
+    if (!RadioOn)
+        return FALSE;
+    if (ExplicitRequest)
+        return TRUE;
+    if (State == wlan_interface_state_connected ||
+        State == wlan_interface_state_associating ||
+        State == wlan_interface_state_authenticating)
+    {
+        return FALSE;
+    }
+    return TRUE;
+}
+
 static DWORD WINAPI
 ScanThreadRoutine(LPVOID lpParameter)
 {
@@ -97,6 +116,7 @@ ScanThreadRoutine(LPVOID lpParameter)
     DOT11_SSID *ssids;
     ULONG count, i;
     DWORD wait;
+    BOOL explicitScan = TRUE;
 
     UNREFERENCED_PARAMETER(lpParameter);
 
@@ -129,8 +149,11 @@ ScanThreadRoutine(LPVOID lpParameter)
                  entry != &WlanSvcInterfaceListHead;
                  entry = entry->Flink)
             {
+                BOOL requestForIface;
+
                 iface = CONTAINING_RECORD(entry, WLANSVC_INTERFACE, ListEntry);
-                if (!iface->RadioOn)
+                requestForIface = explicitScan || iface->ScanRequestSsid.uSSIDLength != 0;
+                if (!WlanSvcShouldScanInterface(iface->RadioOn, iface->State, requestForIface))
                     continue;
                 guids[count] = iface->InterfaceGuid;
                 ssids[count] = iface->ScanRequestSsid;
@@ -150,6 +173,7 @@ ScanThreadRoutine(LPVOID lpParameter)
 
         /* TODO: derive the background scan interval from the active power profile instead of a fixed 60 s. */
         wait = WaitForMultipleObjects(2, waitEvents, FALSE, 60000);
+        explicitScan = (wait == WAIT_OBJECT_0 + 1);
     } while (wait == WAIT_TIMEOUT || wait == WAIT_OBJECT_0 + 1);
 
     return 0;
