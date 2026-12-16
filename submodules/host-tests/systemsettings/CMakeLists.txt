@@ -7,3 +7,9 @@ add_executable(systemsettings_refresh_gate test.c)
 target_include_directories(systemsettings_refresh_gate PRIVATE ${REACTOS_HOST_SOURCE_ROOT})
 target_compile_options(systemsettings_refresh_gate PRIVATE -Wall -Wextra -Werror)
 add_test(NAME systemsettings.refresh_gate COMMAND systemsettings_refresh_gate)
+
+add_executable(systemsettings_contrast_style_test t_contrast_style.c)
+target_include_directories(systemsettings_contrast_style_test PRIVATE
+    "${REACTOS_HOST_SOURCE_ROOT}/base/applications/systemsettings")
+target_compile_options(systemsettings_contrast_style_test PRIVATE -Wall -Wextra -Werror)
+add_test(NAME systemsettings.contrast_style COMMAND systemsettings_contrast_style_test)
