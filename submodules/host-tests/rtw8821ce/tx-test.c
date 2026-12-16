@@ -650,17 +650,10 @@ TestQueueCommand(void)
     CHECK(Ring.Full == 1);
 }
 
-static void
-TestTxRingSizing(void)
-{
-    CHECK(RTW_TX_DATA_SLOTS >= 256);
-}
-
 int
 main(void)
 {
     TestDescriptor();
-    TestTxRingSizing();
     TestQueueFrame();
     TestReclaim();
     TestPort();

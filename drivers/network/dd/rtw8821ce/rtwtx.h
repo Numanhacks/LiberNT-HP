@@ -68,7 +68,7 @@
 #define RTW_TX_BUFFER_SIZE              2048
 #define RTW_TX_MAX_FRAME                (RTW_TX_BUFFER_SIZE - RTW_TX_DESC_SIZE)
 #define RTW_TX_MGMT_SLOTS               16
-#define RTW_TX_DATA_SLOTS               256
+#define RTW_TX_DATA_SLOTS               64
 #define RTW_TX_H2C_SLOTS                4
 
 typedef struct _RTW_TX_RING
