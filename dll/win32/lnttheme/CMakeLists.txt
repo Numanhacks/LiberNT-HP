@@ -11,6 +11,7 @@ list(APPEND SOURCE
     breeze.cpp
     colors.cpp
     config.cpp
+    fluent.cpp
     frame.cpp
     kvantum.cpp
     msstyles.cpp

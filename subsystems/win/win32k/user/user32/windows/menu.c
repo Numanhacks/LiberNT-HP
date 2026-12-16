@@ -567,10 +567,13 @@ PopupMenuWndProcW(HWND Wnd, UINT Message, WPARAM wParam, LPARAM lParam)
 
   switch(Message)
     {
+    case WM_CREATE:
+      if (gpsi && (gpsi->dwSRVIFlags & SRVINFO_APIHOOK))
+        SetPropW(Wnd, L"LiberNT.Dwm.WindowCornerPreference", (HANDLE)(ULONG_PTR)2);
+      /* fall through */
     case WM_DESTROY:
     case WM_NCDESTROY:
     case WM_NCCREATE:
-    case WM_CREATE:
     case MM_SETMENUHANDLE:
     case MM_GETMENUHANDLE:
     case MN_SETHMENU:

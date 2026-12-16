@@ -576,6 +576,33 @@ LRESULT CMainWindow::OnCreate(UINT nMsg, WPARAM wParam, LPARAM lParam, BOOL& bHa
     SendMessage(WM_SETICON, ICON_BIG, (LPARAM)::LoadIconW(g_hinstExe, MAKEINTRESOURCEW(IDI_APPICON)));
     SendMessage(WM_SETICON, ICON_SMALL, (LPARAM)::LoadIconW(g_hinstExe, MAKEINTRESOURCEW(IDI_APPICON)));
 
+    {
+        typedef HRESULT (WINAPI *PFN_DWMSET)(HWND, DWORD, LPCVOID, DWORD);
+        DWORD Value = 1, Size = sizeof(Value), Corner = 2;
+        BOOL Dark = FALSE;
+        if (::RegGetValueW(HKEY_CURRENT_USER,
+                           L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                           L"AppsUseLightTheme",
+                           RRF_RT_REG_DWORD,
+                           NULL,
+                           &Value,
+                           &Size) == ERROR_SUCCESS)
+        {
+            Dark = (Value == 0);
+        }
+        HMODULE hDwm = ::LoadLibraryW(L"dwmapi.dll");
+        if (hDwm)
+        {
+            PFN_DWMSET pSet = reinterpret_cast<PFN_DWMSET>(::GetProcAddress(hDwm, "DwmSetWindowAttribute"));
+            if (pSet)
+            {
+                pSet(m_hWnd, 20, &Dark, sizeof(Dark));
+                pSet(m_hWnd, 33, &Corner, sizeof(Corner));
+            }
+            ::FreeLibrary(hDwm);
+        }
+    }
+
     return 0;
 }
 

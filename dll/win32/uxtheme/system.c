@@ -857,6 +857,25 @@ static BOOL UXTHEME_AppUsesDarkContent(HWND hwnd)
     return Root && Root != hwnd && GetPropW(Root, szAllowDarkModeProp);
 }
 
+static BOOL
+UXTHEME_IsDarkModeSubApp(LPCWSTR pszAppName, LPCWSTR pszClassList, LPCWSTR *OutFallbackApp)
+{
+    if (OutFallbackApp)
+        *OutFallbackApp = NULL;
+
+    if (pszAppName && _wcsnicmp(pszAppName, L"DarkMode_", 9) == 0)
+    {
+        if (OutFallbackApp && pszAppName[9] != 0)
+            *OutFallbackApp = pszAppName + 9;
+        return TRUE;
+    }
+
+    if (pszClassList && _wcsnicmp(pszClassList, L"DarkMode_", 9) == 0)
+        return TRUE;
+
+    return FALSE;
+}
+
 static BOOL UXTHEME_UseLightClasses(HWND hwnd, LPCWSTR classList, DWORD flags)
 {
     if ((flags & OTD_NONCLIENT) && !lstrcmpiW(classList, L"WINDOW"))
@@ -1066,10 +1085,16 @@ static HTHEME open_theme_data(HWND hwnd, LPCWSTR pszClassList, DWORD flags, UINT
 
 #ifdef __REACTOS__
         if (pszUseClassList)
-            hTheme = MSSTYLES_OpenThemeClassForApp(pszAppName,
-                                                   UXTHEME_UseLightClasses(hwnd, pszUseClassList, flags) ?
-                                                   L"ContentLight" : NULL,
-                                                   pszUseClassList, dpi);
+        {
+            LPCWSTR pszFallbackApp = NULL;
+            BOOL forceDark = UXTHEME_IsDarkModeSubApp(pszAppName, pszUseClassList, &pszFallbackApp);
+            LPCWSTR pszDefaultApp = (!forceDark && UXTHEME_UseLightClasses(hwnd, pszUseClassList, flags)) ?
+                                    L"ContentLight" : NULL;
+
+            hTheme = MSSTYLES_OpenThemeClassForApp(pszAppName, pszDefaultApp, pszUseClassList, dpi);
+            if (!hTheme && forceDark && pszFallbackApp)
+                hTheme = MSSTYLES_OpenThemeClassForApp(pszFallbackApp, NULL, pszUseClassList, dpi);
+        }
 #else
         if (pszUseClassList)
             hTheme = MSSTYLES_OpenThemeClass(pszAppName, pszUseClassList, dpi);
@@ -1186,7 +1211,13 @@ HRESULT WINAPI SetWindowTheme(HWND hwnd, LPCWSTR pszSubAppName,
     if(SUCCEEDED(hr))
         hr = UXTHEME_SetWindowProperty(hwnd, atSubIdList, pszSubIdList);
     if(SUCCEEDED(hr))
+    {
+        if (UXTHEME_IsDarkModeSubApp(pszSubAppName, pszSubIdList, NULL))
+            SetPropW(hwnd, L"LiberNT.UxTheme.DarkControl", (HANDLE)1);
+        else
+            RemovePropW(hwnd, L"LiberNT.UxTheme.DarkControl");
         SendMessageW(hwnd, WM_THEMECHANGED, 0, 0);
+    }
     return hr;
 }
 

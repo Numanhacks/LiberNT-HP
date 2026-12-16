@@ -325,6 +325,63 @@ LRESULT CALLBACK EDIT_WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
 /***********************************************************************
  *           NOTEPAD_WndProc
  */
+static BOOL g_bNotepadDark = FALSE;
+static HBRUSH g_hNotepadDarkBrush = NULL;
+
+static BOOL
+NOTEPAD_IsDarkMode(VOID)
+{
+    DWORD Value = 1;
+    DWORD Size = sizeof(Value);
+
+    if (RegGetValueW(HKEY_CURRENT_USER,
+                     L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                     L"AppsUseLightTheme",
+                     RRF_RT_REG_DWORD,
+                     NULL,
+                     &Value,
+                     &Size) == ERROR_SUCCESS)
+    {
+        return Value == 0;
+    }
+    return FALSE;
+}
+
+static VOID
+NOTEPAD_ApplyTheme(HWND hWnd)
+{
+    typedef HRESULT (WINAPI *PFN_DWMSET)(HWND, DWORD, LPCVOID, DWORD);
+    typedef HRESULT (WINAPI *PFN_SETWNDTHEME)(HWND, LPCWSTR, LPCWSTR);
+    HMODULE hDwm, hUx;
+    BOOL Dark = NOTEPAD_IsDarkMode();
+    DWORD Corner = 2;
+
+    g_bNotepadDark = Dark;
+    hDwm = LoadLibraryW(L"dwmapi.dll");
+    if (hDwm)
+    {
+        PFN_DWMSET pSet = (PFN_DWMSET)GetProcAddress(hDwm, "DwmSetWindowAttribute");
+        if (pSet)
+        {
+            pSet(hWnd, 20, &Dark, sizeof(Dark));
+            pSet(hWnd, 33, &Corner, sizeof(Corner));
+        }
+        FreeLibrary(hDwm);
+    }
+    hUx = GetModuleHandleW(L"uxtheme.dll");
+    if (hUx && Globals.hEdit)
+    {
+        PFN_SETWNDTHEME pTheme = (PFN_SETWNDTHEME)GetProcAddress(hUx, "SetWindowTheme");
+        if (pTheme)
+            pTheme(Globals.hEdit, Dark ? L"DarkMode_Explorer" : L"Explorer", NULL);
+    }
+    if (Dark && !g_hNotepadDarkBrush)
+        g_hNotepadDarkBrush = CreateSolidBrush(RGB(32, 32, 32));
+    if (Globals.hEdit)
+        InvalidateRect(Globals.hEdit, NULL, TRUE);
+    InvalidateRect(hWnd, NULL, TRUE);
+}
+
 static LRESULT
 WINAPI
 NOTEPAD_WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -341,6 +398,7 @@ NOTEPAD_WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
         /* Create controls */
         DoCreateEditWindow();
         DoShowHideStatusBar();
+        NOTEPAD_ApplyTheme(hWnd);
 
         DIALOG_FileNew(); /* Initialize file info */
 
@@ -367,7 +425,27 @@ NOTEPAD_WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
         }
         break;
 
+    case WM_SETTINGCHANGE:
+        if (lParam && _wcsicmp((LPCWSTR)lParam, L"ImmersiveColorSet") == 0)
+            NOTEPAD_ApplyTheme(hWnd);
+        break;
+
+    case WM_CTLCOLOREDIT:
+        if (g_bNotepadDark && g_hNotepadDarkBrush)
+        {
+            HDC hdc = (HDC)wParam;
+            SetTextColor(hdc, RGB(255, 255, 255));
+            SetBkColor(hdc, RGB(32, 32, 32));
+            return (LRESULT)g_hNotepadDarkBrush;
+        }
+        break;
+
     case WM_DESTROY:
+        if (g_hNotepadDarkBrush)
+        {
+            DeleteObject(g_hNotepadDarkBrush);
+            g_hNotepadDarkBrush = NULL;
+        }
         if (Globals.hFont)
             DeleteObject(Globals.hFont);
         if (Globals.hDevMode)

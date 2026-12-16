@@ -77,6 +77,7 @@ DxgkpDeliverAcpiEvent(
     ULONG    Flags = 0;
 
     PAGED_CODE();
+    ASSERT(KeGetCurrentIrql() == PASSIVE_LEVEL);
 
     if (Adapter->MiniportContext == NULL ||
         Adapter->MiniportDeviceContext == NULL)
@@ -355,21 +356,25 @@ DxgkpLidSwitchCallback(
     _Inout_opt_ PVOID Context)
 {
     PDXGKRNL_ADAPTER Adapter = (PDXGKRNL_ADAPTER)Context;
-    LONG State;
+    ULONG State;
+    LONG PreviousState;
 
     UNREFERENCED_PARAMETER(SettingGuid);
 
-    if (Adapter == NULL || Value == NULL || ValueLength < sizeof(ULONG))
+    if (Adapter == NULL || Value == NULL || ValueLength != sizeof(ULONG))
         return STATUS_SUCCESS;
 
-    /* 1 when the lid opens, 0 when it closes -- the same sense the setting
-     * reports.  The setting is replayed when the power source changes; the
-     * miniport hears only of the lid moving. */
-    State = (*(PULONG)Value != 0) ? 1 : 0;
-    if (InterlockedExchange(&Adapter->AcpiEvents.LastLidState, State) == State)
+    State = *(PULONG)Value;
+    if (State > 1)
+        return STATUS_SUCCESS;
+
+    /* Use the initial power-setting snapshot as the baseline for lid transitions. */
+    PreviousState = InterlockedExchange(&Adapter->AcpiEvents.LastLidState, (LONG)State);
+    ASSERT(PreviousState >= -1 && PreviousState <= 1);
+    if (PreviousState == -1 || PreviousState == (LONG)State)
         return STATUS_SUCCESS;
     DxgkpQueueAcpiEvent(Adapter, DxgkPowerStateEvent,
-                        PO_CB_LID_SWITCH_STATE, TRUE, (ULONG)State);
+                        PO_CB_LID_SWITCH_STATE, TRUE, State);
     return STATUS_SUCCESS;
 }
 

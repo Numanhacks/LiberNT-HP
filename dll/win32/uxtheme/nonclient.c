@@ -143,6 +143,21 @@ UserGetWindowIcon(PDRAW_CONTEXT pcontext)
     return hIcon;
 }
 
+static BOOL
+ThemeDecodeDwmColorProp(ULONG_PTR Raw, COLORREF *OutColor)
+{
+    if (Raw == 0 || Raw == 0xFFFFFFFEu || !(Raw & 0x01000000u))
+        return FALSE;
+    *OutColor = (COLORREF)(Raw & 0x00FFFFFFu);
+    return TRUE;
+}
+
+static BOOL
+ThemeGetDwmColorProp(HWND hWnd, LPCWSTR PropName, COLORREF *OutColor)
+{
+    return ThemeDecodeDwmColorProp((ULONG_PTR)GetPropW(hWnd, PropName), OutColor);
+}
+
 HRESULT WINAPI ThemeDrawCaptionText(PDRAW_CONTEXT pcontext, RECT* pRect, int iPartId, int iStateId)
 {
     HRESULT hr;
@@ -182,7 +197,10 @@ HRESULT WINAPI ThemeDrawCaptionText(PDRAW_CONTEXT pcontext, RECT* pRect, int iPa
     if (hFont)
         oldFont = SelectObject(pcontext->hDC, hFont);
 
-    if (pcontext->DarkMode)
+    if (ThemeGetDwmColorProp(pcontext->hWnd, L"LiberNT.Dwm.TextColor", &textColor))
+    {
+    }
+    else if (pcontext->DarkMode)
         textColor = pcontext->Active ? RGB(255, 255, 255) : RGB(160, 160, 160);
     else if (FAILED(GetThemeColor(pcontext->theme, WP_CAPTION, pcontext->Active ? CS_ACTIVE : CS_INACTIVE,
                                   TMT_TEXTCOLOR, &textColor)))
@@ -1143,11 +1161,126 @@ ThemeHasGlassFrame(PDRAW_CONTEXT pcontext)
            ThemeHasCustomTopCaption(&pcontext->wi);
 }
 
+#define UXTHEME_SNAP_HOVER_TIMER_ID 0x7F50u
+#define UXTHEME_SNAP_HOVER_DELAY_MS 500u
+
+typedef VOID (WINAPI *PFN_LNT_SHOW_SNAP_LAYOUTS)(HWND hWnd, const RECT *pButtonRect);
+
+static BOOL
+ThemeComputeCaptionDirtyRect(const RECT Buttons[4],
+                             DWORD PrevHot,
+                             DWORD NewHot,
+                             DWORD PrevDown,
+                             DWORD NewDown,
+                             RECT *OutDirty)
+{
+    static const DWORD HitTests[4] = { HTCLOSE, HTMAXBUTTON, HTMINBUTTON, HTHELP };
+    DWORD i;
+    BOOL Any = FALSE;
+
+    SetRectEmpty(OutDirty);
+    if (PrevHot == NewHot && PrevDown == NewDown)
+        return FALSE;
+
+    for (i = 0; i < 4; i++)
+    {
+        DWORD Ht = HitTests[i];
+        BOOL Changed = ((PrevHot == Ht) != (NewHot == Ht)) ||
+                       ((PrevDown == Ht) != (NewDown == Ht));
+        if (Changed && !IsRectEmpty(&Buttons[i]))
+        {
+            UnionRect(OutDirty, OutDirty, &Buttons[i]);
+            Any = TRUE;
+        }
+    }
+    return Any;
+}
+
+static LPCWSTR
+ThemeGetCaptionButtonTooltipText(DWORD HitTest, DWORD Style)
+{
+    switch (HitTest)
+    {
+        case HTMINBUTTON:
+            return L"Minimize";
+        case HTMAXBUTTON:
+            return (Style & WS_MAXIMIZE) ? L"Restore Down" : L"Maximize";
+        case HTCLOSE:
+            return L"Close";
+        case HTHELP:
+            return L"Help";
+        default:
+            return NULL;
+    }
+}
+
+static VOID
+ThemeUpdateCaptionTooltip(HWND hWnd, DWORD HitTest, DWORD Style)
+{
+    LPCWSTR Text = ThemeGetCaptionButtonTooltipText(HitTest, Style);
+    if (Text)
+        SetPropW(hWnd, L"LiberNT.UxTheme.CaptionTooltip", (HANDLE)Text);
+    else
+        RemovePropW(hWnd, L"LiberNT.UxTheme.CaptionTooltip");
+}
+
+static VOID
+ThemeUpdateSnapHoverState(DWORD PrevHit,
+                          DWORD NewHit,
+                          BOOL HasMaxBox,
+                          BOOL *ArmTimer,
+                          BOOL *CancelTimer)
+{
+    *ArmTimer = FALSE;
+    *CancelTimer = FALSE;
+    if (PrevHit == NewHit)
+        return;
+    if (NewHit == HTMAXBUTTON && HasMaxBox)
+        *ArmTimer = TRUE;
+    else if (PrevHit == HTMAXBUTTON)
+        *CancelTimer = TRUE;
+}
+
+static VOID
+ThemeTriggerSnapLayouts(HWND hWnd)
+{
+    HMODULE hLntUi;
+    PFN_LNT_SHOW_SNAP_LAYOUTS pShowSnap;
+    PWND_DATA pwndData;
+    RECT rcWindow, rcButton;
+    POINT pt;
+
+    KillTimer(hWnd, UXTHEME_SNAP_HOVER_TIMER_ID);
+    if (!GetCursorPos(&pt) || SendMessageW(hWnd, WM_NCHITTEST, 0, MAKELPARAM(pt.x, pt.y)) != HTMAXBUTTON)
+        return;
+
+    hLntUi = GetModuleHandleW(L"lntui.dll");
+    if (!hLntUi)
+        return;
+    pShowSnap = (PFN_LNT_SHOW_SNAP_LAYOUTS)GetProcAddress(hLntUi, "LntShowSnapLayouts");
+    if (!pShowSnap)
+        return;
+
+    pwndData = ThemeGetWndData(hWnd);
+    if (pwndData && GetWindowRect(hWnd, &rcWindow) && !IsRectEmpty(&pwndData->rcCaptionButtons[MAXBUTTON]))
+    {
+        rcButton = pwndData->rcCaptionButtons[MAXBUTTON];
+        OffsetRect(&rcButton, rcWindow.left, rcWindow.top);
+    }
+    else
+    {
+        SetRect(&rcButton, pt.x - 23, pt.y - 15, pt.x + 23, pt.y + 15);
+    }
+    pShowSnap(hWnd, &rcButton);
+}
+
 /* Used only from mouse event handlers */
 static void
-ThemeDrawCaptionButtons(PDRAW_CONTEXT pcontext, DWORD htHot, DWORD htDown)
+ThemeDrawCaptionButtonsEx(PDRAW_CONTEXT pcontext, DWORD prevHot, DWORD htHot, DWORD prevDown, DWORD htDown)
 {
     RECT rcCurrent = pcontext->wi.rcWindow;
+    RECT rcDirty;
+    PWND_DATA pwndData;
 
     if (ThemeDwmHasCaptionButtons(pcontext->hWnd, &pcontext->wi))
     {
@@ -1155,10 +1288,25 @@ ThemeDrawCaptionButtons(PDRAW_CONTEXT pcontext, DWORD htHot, DWORD htDown)
         return;
     }
 
+    pwndData = ThemeGetWndData(pcontext->hWnd);
+    if (pwndData && !ThemeComputeCaptionDirtyRect(pwndData->rcCaptionButtons, prevHot, htHot, prevDown, htDown, &rcDirty))
+        return;
+
     OffsetRect(&rcCurrent, -pcontext->wi.rcWindow.left, -pcontext->wi.rcWindow.top);
     ThemeStartBufferedPaint(pcontext, rcCurrent.right, pcontext->CaptionHeight);
+    if (pwndData && !IsRectEmpty(&rcDirty))
+        IntersectClipRect(pcontext->hDC, rcDirty.left, rcDirty.top, rcDirty.right, rcDirty.bottom);
     ThemeDrawCaption(pcontext, &rcCurrent, htHot, htDown);
-    ThemeEndBufferedPaint(pcontext, 0, 0, rcCurrent.right, pcontext->CaptionHeight);
+    if (pwndData && !IsRectEmpty(&rcDirty))
+        ThemeEndBufferedPaint(pcontext, rcDirty.left, rcDirty.top, rcDirty.right - rcDirty.left, rcDirty.bottom - rcDirty.top);
+    else
+        ThemeEndBufferedPaint(pcontext, 0, 0, rcCurrent.right, pcontext->CaptionHeight);
+}
+
+static void
+ThemeDrawCaptionButtons(PDRAW_CONTEXT pcontext, DWORD htHot, DWORD htDown)
+{
+    ThemeDrawCaptionButtonsEx(pcontext, HTNOWHERE, htHot, HTNOWHERE, htDown);
 }
 
 /* Used from WM_NCPAINT and WM_NCACTIVATE handlers */
@@ -1201,6 +1349,8 @@ ThemeDrawCaption(PDRAW_CONTEXT pcontext, RECT* prcCurrent, DWORD htHot, DWORD ht
         if (UXTHEME_WidgetStyleDrawsFrames() &&
                  (ULONG_PTR)GetPropW(pcontext->hWnd, DWM_PROP_BACKDROP_REGION) == DWM_BACKDROP_REGION_NONCLIENT &&
                  ThemeGetGlassKey(pcontext->hWnd, &crKey))
+            ThemeFillSolidRect(pcontext->hDC, &rcPart, crKey);
+        else if (ThemeGetDwmColorProp(pcontext->hWnd, L"LiberNT.Dwm.CaptionColor", &crKey))
             ThemeFillSolidRect(pcontext->hDC, &rcPart, crKey);
         else if (ThemeHasGlassFrame(pcontext))
             FillRect(pcontext->hDC, &rcPart, GetStockObject(BLACK_BRUSH));
@@ -1296,11 +1446,16 @@ ThemeDrawBorders(PDRAW_CONTEXT pcontext, RECT* prcCurrent)
                   UXTHEME_HasStableDarkFrame(pcontext->hWnd);
     int iState = active ? FS_ACTIVE : FS_INACTIVE;
 
+    COLORREF borderColor;
+    BOOL hasBorderColor = ThemeGetDwmColorProp(pcontext->hWnd, L"LiberNT.Dwm.BorderColor", &borderColor);
+
     /* Draw the bottom border */
     rcPart = *prcCurrent;
     rcPart.top = rcPart.bottom - pcontext->wi.cyWindowBorders;
     prcCurrent->bottom = rcPart.top;
-    if (pcontext->DarkMode)
+    if (hasBorderColor)
+        ThemeFillSolidRect(pcontext->hDC, &rcPart, borderColor);
+    else if (pcontext->DarkMode)
         ThemeDrawDarkPart(pcontext, active, WP_FRAMEBOTTOM, iState, &rcPart);
     else
         DrawThemeBackground(pcontext->theme, pcontext->hDC, WP_FRAMEBOTTOM, iState, &rcPart, NULL);
@@ -1309,7 +1464,9 @@ ThemeDrawBorders(PDRAW_CONTEXT pcontext, RECT* prcCurrent)
     rcPart = *prcCurrent;
     rcPart.right = rcPart.left + pcontext->wi.cxWindowBorders ;
     prcCurrent->left = rcPart.right;
-    if (pcontext->DarkMode)
+    if (hasBorderColor)
+        ThemeFillSolidRect(pcontext->hDC, &rcPart, borderColor);
+    else if (pcontext->DarkMode)
         ThemeDrawDarkPart(pcontext, active, WP_FRAMELEFT, iState, &rcPart);
     else
         DrawThemeBackground(pcontext->theme, pcontext->hDC, WP_FRAMELEFT, iState, &rcPart, NULL);
@@ -1318,7 +1475,9 @@ ThemeDrawBorders(PDRAW_CONTEXT pcontext, RECT* prcCurrent)
     rcPart = *prcCurrent;
     rcPart.left = rcPart.right - pcontext->wi.cxWindowBorders;
     prcCurrent->right = rcPart.left;
-    if (pcontext->DarkMode)
+    if (hasBorderColor)
+        ThemeFillSolidRect(pcontext->hDC, &rcPart, borderColor);
+    else if (pcontext->DarkMode)
         ThemeDrawDarkPart(pcontext, active, WP_FRAMERIGHT, iState, &rcPart);
     else
         DrawThemeBackground(pcontext->theme, pcontext->hDC, WP_FRAMERIGHT, iState, &rcPart, NULL);
@@ -1580,8 +1739,19 @@ ThemeHandleNcMouseMove(HWND hWnd, DWORD ht, POINT* pt)
     ThemeInitDrawContext(&context, hWnd, 0);
     if (context.wi.dwStyle & WS_SYSMENU)
     {
-        if (HT_ISBUTTON(ht) || HT_ISBUTTON(pwndData->lastHitTest))
-            ThemeDrawCaptionButtons(&context, ht, 0);
+        BOOL armSnap = FALSE, cancelSnap = FALSE;
+
+        ThemeUpdateSnapHoverState(pwndData->lastHitTest, ht, (style & WS_MAXIMIZEBOX) != 0, &armSnap, &cancelSnap);
+        if (armSnap)
+            SetTimer(hWnd, UXTHEME_SNAP_HOVER_TIMER_ID, UXTHEME_SNAP_HOVER_DELAY_MS, NULL);
+        else if (cancelSnap)
+            KillTimer(hWnd, UXTHEME_SNAP_HOVER_TIMER_ID);
+
+        if (ht != pwndData->lastHitTest && (HT_ISBUTTON(ht) || HT_ISBUTTON(pwndData->lastHitTest)))
+        {
+            ThemeUpdateCaptionTooltip(hWnd, ht, style);
+            ThemeDrawCaptionButtonsEx(&context, pwndData->lastHitTest, ht, 0, 0);
+        }
     }
 
    if (context.hDC != NULL && (context.wi.dwStyle & WS_HSCROLL) && pwndData->ScrollBarPainted[SB_HORZ])
@@ -1619,9 +1789,11 @@ ThemeHandleNcMouseLeave(HWND hWnd)
     if (pwndData == NULL)
         return 0;
 
+    KillTimer(hWnd, UXTHEME_SNAP_HOVER_TIMER_ID);
+    ThemeUpdateCaptionTooltip(hWnd, HTNOWHERE, 0);
     ThemeInitDrawContext(&context, hWnd, 0);
     if (context.wi.dwStyle & WS_SYSMENU && HT_ISBUTTON(pwndData->lastHitTest))
-        ThemeDrawCaptionButtons(&context, 0, 0);
+        ThemeDrawCaptionButtonsEx(&context, pwndData->lastHitTest, 0, 0, 0);
 
    if (context.hDC != NULL && (context.wi.dwStyle & WS_HSCROLL) && pwndData->lastHitTest == HTHSCROLL && pwndData->ScrollBarPainted[SB_HORZ])
         ThemeDrawScrollBar(&context, SB_HORZ,  NULL);
@@ -1677,8 +1849,10 @@ ThemeHandleButton(HWND hWnd, WPARAM wParam)
     if (pwndData == NULL)
         return;
 
+    KillTimer(hWnd, UXTHEME_SNAP_HOVER_TIMER_ID);
+    ThemeUpdateCaptionTooltip(hWnd, HTNOWHERE, 0);
     ThemeInitDrawContext(&context, hWnd, 0);
-    ThemeDrawCaptionButtons(&context, 0,  wParam);
+    ThemeDrawCaptionButtonsEx(&context, pwndData->lastHitTest, 0, 0, wParam);
     pwndData->lastHitTest = wParam;
 
     SetCapture(hWnd);
@@ -2025,6 +2199,13 @@ ThemeWndProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam, WNDPROC DefWndPr
     }
     case WM_NCMOUSELEAVE:
         return ThemeHandleNcMouseLeave(hWnd);
+    case WM_TIMER:
+        if (wParam == UXTHEME_SNAP_HOVER_TIMER_ID)
+        {
+            ThemeTriggerSnapLayouts(hWnd);
+            return 0;
+        }
+        return DefWndProc(hWnd, Msg, wParam, lParam);
     case WM_NCLBUTTONDOWN:
         switch (wParam)
         {

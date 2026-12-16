@@ -249,6 +249,17 @@ static VOID MessageBoxTextToClipboard(HWND DialogWindow)
     RtlFreeHeap(GetProcessHeap(), 0, pMessageBoxText);
 }
 
+static LONG
+MessageBoxComputeButtonStripTop(const RECT *ClientRect, const RECT *FirstButtonRect, LONG MarginY)
+{
+    LONG StripTop = FirstButtonRect->top - MarginY;
+    if (StripTop < 0)
+        return 0;
+    if (StripTop > ClientRect->bottom)
+        return ClientRect->bottom;
+    return StripTop;
+}
+
 static INT_PTR CALLBACK MessageBoxProc(
     HWND hwnd, UINT message,
     WPARAM wParam, LPARAM lParam)
@@ -265,6 +276,8 @@ static INT_PTR CALLBACK MessageBoxProc(
 
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)mbd);
         NtUserxSetMessageBox(hwnd);
+        if (gpsi && (gpsi->dwSRVIFlags & SRVINFO_APIHOOK))
+            SetPropW(hwnd, L"LiberNT.Dwm.WindowCornerPreference", (HANDLE)(ULONG_PTR)2);
 
         if (!GetPropW(hwnd, L"ROS_MSGBOX_FONT"))
         {
@@ -336,6 +349,53 @@ static INT_PTR CALLBACK MessageBoxProc(
                 SetTimer(hwnd, 0, mbd->dwTimeout, NULL);
         }
         return FALSE;
+    }
+
+    case WM_ERASEBKGND:
+    {
+        if (gpsi && (gpsi->dwSRVIFlags & SRVINFO_APIHOOK))
+        {
+            HDC hdc = (HDC)wParam;
+            RECT rcClient, rcBtn, rcPart;
+            HWND hBtn = NULL;
+
+            mbd = (PMSGBOXDATA)GetPropW(hwnd, L"ROS_MSGBOX");
+            if (mbd && mbd->dwButtons > 0)
+                hBtn = GetDlgItem(hwnd, mbd->pidButton[0]);
+            if (hdc && hBtn && GetClientRect(hwnd, &rcClient) && GetWindowRect(hBtn, &rcBtn))
+            {
+                LONG stripTop;
+
+                MapWindowPoints(NULL, hwnd, (LPPOINT)&rcBtn, 2);
+                stripTop = MessageBoxComputeButtonStripTop(&rcClient, &rcBtn, MSGBOXEX_MARGIN);
+                rcPart = rcClient;
+                rcPart.bottom = stripTop;
+                FillRect(hdc, &rcPart, GetSysColorBrush(COLOR_WINDOW));
+                if (stripTop < rcClient.bottom)
+                {
+                    rcPart.top = stripTop;
+                    rcPart.bottom = stripTop + 1;
+                    FillRect(hdc, &rcPart, GetSysColorBrush(COLOR_3DLIGHT));
+                    rcPart.top = stripTop + 1;
+                    rcPart.bottom = rcClient.bottom;
+                    FillRect(hdc, &rcPart, GetSysColorBrush(COLOR_3DFACE));
+                }
+                return TRUE;
+            }
+        }
+        break;
+    }
+
+    case WM_CTLCOLORSTATIC:
+    {
+        if (gpsi && (gpsi->dwSRVIFlags & SRVINFO_APIHOOK))
+        {
+            HDC hdc = (HDC)wParam;
+            SetBkColor(hdc, GetSysColor(COLOR_WINDOW));
+            SetTextColor(hdc, GetSysColor(COLOR_WINDOWTEXT));
+            return (INT_PTR)GetSysColorBrush(COLOR_WINDOW);
+        }
+        break;
     }
 
     case WM_DESTROY:

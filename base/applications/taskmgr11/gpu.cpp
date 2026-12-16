@@ -27,6 +27,7 @@
 #include <d3d12.h>
 
 #include "directx_probe.h"
+#include "gpu_filter.h"
 
 /* ------------------------------------------------------------------ */
 /*  gdi32 D3DKMT entry points                                          */
@@ -1000,6 +1001,44 @@ void GpuTick(void)
     }
     if (enumeration.NumAdapters > TM_MAX_GPUS)
         enumeration.NumAdapters = TM_MAX_GPUS;
+
+    /* Windows 11 enumerates the render-only Basic Render adapter next to a hardware GPU but does not list it */
+    {
+        D3DKMT_ADAPTERTYPE types[TM_MAX_GPUS];
+        BOOL hardwareRenderer = FALSE;
+        UINT kept = 0;
+
+        for (i = 0; i < enumeration.NumAdapters; i++)
+        {
+            D3DKMT_QUERYADAPTERINFO info;
+
+            ZeroMemory(&types[i], sizeof(types[i]));
+            ZeroMemory(&info, sizeof(info));
+            info.hAdapter = adapters[i].hAdapter;
+            info.Type = KMTQAITYPE_ADAPTERTYPE;
+            info.pPrivateDriverData = &types[i];
+            info.PrivateDriverDataSize = sizeof(types[i]);
+            if (!NT_SUCCESS(pQueryAdapterInfo(&info)))
+                ZeroMemory(&types[i], sizeof(types[i]));
+            if (types[i].RenderSupported && !types[i].SoftwareDevice)
+                hardwareRenderer = TRUE;
+        }
+        for (i = 0; i < enumeration.NumAdapters; i++)
+        {
+            if (TmGpuAdapterListed(&types[i], hardwareRenderer))
+            {
+                adapters[kept++] = adapters[i];
+                continue;
+            }
+            D3DKMT_CLOSEADAPTER close;
+
+            ZeroMemory(&close, sizeof(close));
+            close.hAdapter = adapters[i].hAdapter;
+            pCloseAdapter(&close);
+        }
+        ASSERT(kept <= enumeration.NumAdapters);
+        enumeration.NumAdapters = kept;
+    }
 
     /*
      * Adapters keep their slot across ticks so their history rings and their

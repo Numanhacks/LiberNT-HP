@@ -7,6 +7,7 @@
 
 #include "lntthemep.h"
 #include "breeze.h"
+#include "fluent.h"
 
 #include <uxtheme.h>
 #include <vssym32.h>
@@ -16,8 +17,11 @@
 struct _LNT_WIDGET_STYLE
 {
     bool Breeze;
+    bool Fluent;
     HLNTCOLORS Colors;
     LntTheme::BreezePalette Palette;
+    LntTheme::FluentPalette FluentLight;
+    LntTheme::FluentPalette FluentDark;
     HLNTWIDGETS Kvantum;
     LntTheme::AuroraeDecoration *Aurorae;
 };
@@ -529,9 +533,18 @@ LntThemeOpenActiveWidgetStyle(HLNTWIDGETSTYLE *Style)
         HRESULT Status;
 
         Result->Breeze = false;
+        Result->Fluent = false;
         Result->Colors = NULL;
         Result->Kvantum = NULL;
         Result->Aurorae = ReadSelection(LNT_THEME_VALUE_DECORATION, Name) ? OpenAurorae(Name) : NULL;
+        if (ReadSelection(LNT_THEME_VALUE_WIDGETSTYLE, Name) && !_wcsicmp(Name.c_str(), L"Fluent"))
+        {
+            MakeFluentPalette(LNT_THEME_LIGHT, Result->FluentLight);
+            MakeFluentPalette(LNT_THEME_DARK, Result->FluentDark);
+            Result->Fluent = true;
+            *Style = Result.release();
+            return S_OK;
+        }
         Status = LntThemeOpenActiveWidgets(&Result->Kvantum);
         if (Status == S_OK)
         {
@@ -597,7 +610,7 @@ LntThemeDrawWidgetPart(HLNTWIDGETSTYLE Style, HDC Dc, const LNT_MSSTYLES_PART *P
         int HadClip = -1;
         BOOL Drawn;
 
-        if (!Style->Breeze)
+        if (!Style->Breeze && !Style->Fluent)
         {
             COLORREF Window;
 
@@ -635,9 +648,20 @@ LntThemeDrawWidgetPart(HLNTWIDGETSTYLE Style, HDC Dc, const LNT_MSSTYLES_PART *P
         if (Target.right <= Target.left || Target.bottom <= Target.top)
             return S_OK;
         Pixels Image = {};
-        if (!RenderBreezeControl(Style->Palette, Entry.Control, Entry.State, Target.right - Target.left,
-                                 Target.bottom - Target.top, Scale(Part), Image))
+        if (Style->Fluent)
+        {
+            bool Dark = Part && Part->AppName && !_wcsnicmp(Part->AppName, L"DarkMode_", 9);
+            const FluentPalette &Pal = Dark ? Style->FluentDark : Style->FluentLight;
+
+            if (!RenderFluentControl(Pal, Entry.Control, Entry.State, Target.right - Target.left,
+                                     Target.bottom - Target.top, Scale(Part), Image))
+                return S_FALSE;
+        }
+        else if (!RenderBreezeControl(Style->Palette, Entry.Control, Entry.State, Target.right - Target.left,
+                                      Target.bottom - Target.top, Scale(Part), Image))
+        {
             return S_FALSE;
+        }
         if (Clip)
         {
             OldClip = CreateRectRgn(0, 0, 1, 1);
@@ -737,6 +761,23 @@ LntThemeGetWidgetCaptionMetrics(HLNTWIDGETSTYLE Style, const LOGFONTW *TitleFont
         return E_INVALIDARG;
     if (Style->Aurorae)
         return AuroraeCaptionMetrics(Style->Aurorae, Dpi, Metrics);
+    if (Style->Fluent)
+    {
+        /* Source: Windows 11 black-box probe (96/144 DPI) & learn.microsoft.com Title bar design */
+        Metrics->ButtonSize = MulDiv(30, Dpi, 96);
+        Metrics->ButtonWidth = MulDiv(46, Dpi, 96);
+        Metrics->ButtonSpacing = 0;
+        Metrics->SideMargin = 0;
+        Metrics->TopMargin = 0;
+        Metrics->BottomMargin = 0;
+        Metrics->Border = 1;
+        Metrics->TitleMargin = MulDiv(8, Dpi, 96);
+        Metrics->TitleAlignment = CA_LEFT;
+        Metrics->IconLeft = MulDiv(8, Dpi, 96);
+        Metrics->IconWidth = MulDiv(16, Dpi, 96);
+        Metrics->IconGap = MulDiv(8, Dpi, 96);
+        return S_OK;
+    }
     if (!Style->Breeze)
         return E_NOTIMPL;
     Dc = CreateCompatibleDC(NULL);

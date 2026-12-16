@@ -1423,6 +1423,38 @@ static INT_PTR CALLBACK OnSettingChange(HWND hWnd, WPARAM wParam, LPARAM lParam)
     return 0;
 }
 
+static VOID
+CalcApplyTheme(HWND hWnd)
+{
+    typedef HRESULT (WINAPI *PFN_DWMSET)(HWND, DWORD, LPCVOID, DWORD);
+    DWORD Value = 1, Size = sizeof(Value), Corner = 2;
+    BOOL Dark = FALSE;
+    HMODULE hDwm;
+
+    if (RegGetValueW(HKEY_CURRENT_USER,
+                     L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                     L"AppsUseLightTheme",
+                     RRF_RT_REG_DWORD,
+                     NULL,
+                     &Value,
+                     &Size) == ERROR_SUCCESS)
+    {
+        Dark = (Value == 0);
+    }
+
+    hDwm = LoadLibraryW(L"dwmapi.dll");
+    if (hDwm)
+    {
+        PFN_DWMSET pSet = (PFN_DWMSET)GetProcAddress(hDwm, "DwmSetWindowAttribute");
+        if (pSet)
+        {
+            pSet(hWnd, 20, &Dark, sizeof(Dark));
+            pSet(hWnd, 33, &Corner, sizeof(Corner));
+        }
+        FreeLibrary(hDwm);
+    }
+}
+
 static INT_PTR CALLBACK DlgMainProc(HWND hWnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     unsigned int x;
@@ -1432,11 +1464,17 @@ static INT_PTR CALLBACK DlgMainProc(HWND hWnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_DRAWITEM:
         return SubclassButtonProc(hWnd, wp, lp);
 
+    case WM_SETTINGCHANGE:
+        if (lp && _wcsicmp((LPCWSTR)lp, L"ImmersiveColorSet") == 0)
+            CalcApplyTheme(hWnd);
+        return TRUE;
+
     case WM_INITDIALOG:
 #ifdef DISABLE_HTMLHELP_SUPPORT
         EnableMenuItem(GetMenu(hWnd), IDM_HELP_HELP, MF_BYCOMMAND | MF_GRAYED);
 #endif
         calc.hWnd=hWnd;
+        CalcApplyTheme(hWnd);
         /* Enumerate children and apply hover function */
         BtnCount = 0;
         EnumChildWindows(hWnd, EnumChildProc, (LPARAM)&BtnCount);
