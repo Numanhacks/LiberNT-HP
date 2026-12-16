@@ -22,9 +22,13 @@
 #define RTW_CAM_TYPE_AES                4
 #define RTW_CAM_VALID                   0x8000
 #define RTW_CAM_GROUP                   0x0040
+#define RTW_SECCFG_TX_UNI_USE_DK        0x0001
 #define RTW_SECCFG_RX_UNI_USE_DK        0x0002
+#define RTW_SECCFG_TX_ENC_EN            0x0004
 #define RTW_SECCFG_RX_DEC_EN            0x0008
+#define RTW_SECCFG_TX_BC_USE_DK         0x0040
 #define RTW_SECCFG_RX_BC_USE_DK         0x0080
+#define RTW_SECCFG_TX_MASK              (RTW_SECCFG_TX_UNI_USE_DK | RTW_SECCFG_TX_ENC_EN | RTW_SECCFG_TX_BC_USE_DK)
 #define RTW_SECCFG_RX_MASK              (RTW_SECCFG_RX_UNI_USE_DK | RTW_SECCFG_RX_DEC_EN | RTW_SECCFG_RX_BC_USE_DK)
 #define RTW_CR_MAC_SEC_EN               0x0200
 #define RTW_CCMP_HEADER_LENGTH          8
@@ -35,6 +39,19 @@
 VOID
 RtwSecEnableRx(
     _In_ PCRTW_IO Io);
+
+VOID
+RtwSecEnableTx(
+    _In_ PCRTW_IO Io);
+
+BOOLEAN
+RtwCcmpWriteHeader(
+    _Inout_updates_bytes_(Capacity) PUCHAR Frame,
+    _Inout_ PULONG Length,
+    _In_ ULONG Capacity,
+    _In_ ULONG HeaderLength,
+    _In_ ULONGLONG Pn,
+    _In_ UCHAR KeyId);
 
 VOID
 RtwSecWriteKey(

@@ -173,12 +173,54 @@ TestStrip(void)
     CHECK(Length == 26);
 }
 
+static void
+TestEnableTx(void)
+{
+    Regs16[RTW_REG_CR / 2] = 0x00FF;
+    Regs16[RTW_REG_SECCFG / 2] = 0x0100;
+    RtwSecEnableTx(&FakeIo);
+    CHECK(Regs16[RTW_REG_CR / 2] == (0x00FF | RTW_CR_MAC_SEC_EN));
+    CHECK(Regs16[RTW_REG_SECCFG / 2] == (0x0100 | RTW_SECCFG_TX_MASK));
+}
+
+static void
+TestWriteHeader(void)
+{
+    UCHAR Frame[64];
+    ULONG Length, i;
+    ULONGLONG Pn = 0;
+    UCHAR KeyId = 0;
+
+    memset(Frame, 0, sizeof(Frame));
+    Frame[0] = 0x88;
+    Frame[1] = 0x01;
+    for (i = 0; i < 10; i++)
+        Frame[26 + i] = (UCHAR)(0x30 + i);
+    Length = 36;
+    CHECK(RtwCcmpWriteHeader(Frame, &Length, sizeof(Frame), 26, 0x0000000102030405ULL, 0));
+    CHECK(Length == 44);
+    CHECK((Frame[1] & RTW_FC1_PROTECTED) != 0);
+    CHECK(Frame[26] == 0x05 && Frame[27] == 0x04 && Frame[28] == 0x00 && Frame[29] == RTW_CCMP_EXT_IV);
+    CHECK(Frame[30] == 0x03 && Frame[31] == 0x02 && Frame[32] == 0x01 && Frame[33] == 0x00);
+    for (i = 0; i < 10; i++)
+        CHECK(Frame[34 + i] == 0x30 + i);
+
+    Length += RTW_CCMP_MIC_LENGTH;
+    CHECK(RtwCcmpStrip(Frame, &Length, 26, &Pn, &KeyId));
+    CHECK(Length == 36);
+    CHECK(Pn == 0x0000000102030405ULL);
+    CHECK(KeyId == 0);
+    CHECK(!RtwCcmpWriteHeader(Frame, &Length, 40, 26, 1, 0));
+}
+
 int
 main(void)
 {
     TestWriteKey();
     TestEnable();
+    TestEnableTx();
     TestStrip();
+    TestWriteHeader();
     if (Failures)
     {
         fprintf(stderr, "rtw8821ce sec: %d check(s) failed\n", Failures);

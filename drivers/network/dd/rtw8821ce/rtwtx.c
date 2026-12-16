@@ -73,7 +73,8 @@ RtwTxBuildDescriptor(
         Word0 |= RTW_TXD_W0_BMC;
     RtwTxPutLe32(Descriptor + 0, Word0);
     RtwTxPutLe32(Descriptor + 4, Info->MacId | ((ULONG)Info->Qsel << RTW_TXD_W1_QSEL_SHIFT) |
-                                 ((ULONG)Info->RateId << RTW_TXD_W1_RATE_ID_SHIFT));
+                                 ((ULONG)Info->RateId << RTW_TXD_W1_RATE_ID_SHIFT) |
+                                 (Info->HwEncrypt ? ((ULONG)RTW_TXD_W1_SEC_TYPE_AES << RTW_TXD_W1_SEC_TYPE_SHIFT) : 0));
     if (!Info->FirmwareRate)
         RtwTxPutLe32(Descriptor + 12, RTW_TXD_W3_USE_RATE | RTW_TXD_W3_DISDATAFB);
     RtwTxPutLe32(Descriptor + 16, Info->Rate);

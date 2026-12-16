@@ -54,6 +54,8 @@
 
 #define RTW_TXD_W0_SIZE_MASK            0x0000FFFF
 #define RTW_TXD_W1_RATE_ID_SHIFT        16
+#define RTW_TXD_W1_SEC_TYPE_SHIFT       22
+#define RTW_TXD_W1_SEC_TYPE_AES         3
 #define RTW_TXD_W7_CHECKSUM_MASK        0x0000FFFF
 #define RTW_TXD_CHECKSUM_WORDS          16
 #define RTW_TX_BD_PSB_UNIT              128
@@ -68,7 +70,7 @@
 #define RTW_TX_BUFFER_SIZE              2048
 #define RTW_TX_MAX_FRAME                (RTW_TX_BUFFER_SIZE - RTW_TX_DESC_SIZE)
 #define RTW_TX_MGMT_SLOTS               16
-#define RTW_TX_DATA_SLOTS               64
+#define RTW_TX_DATA_SLOTS               256
 #define RTW_TX_H2C_SLOTS                4
 
 typedef struct _RTW_TX_RING
@@ -95,6 +97,7 @@ typedef struct _RTW_TX_INFO
     UCHAR MacId;
     BOOLEAN FirmwareRate;
     UCHAR Bandwidth;
+    BOOLEAN HwEncrypt;
 } RTW_TX_INFO, *PRTW_TX_INFO;
 
 typedef const RTW_TX_INFO *PCRTW_TX_INFO;

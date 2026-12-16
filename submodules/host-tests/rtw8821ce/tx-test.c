@@ -650,10 +650,35 @@ TestQueueCommand(void)
     CHECK(Ring.Full == 1);
 }
 
+static void
+TestHwEncryptDescriptor(void)
+{
+    UCHAR Frame[48];
+    UCHAR Descriptor[RTW_TX_DESC_SIZE];
+    RTW_TX_INFO Info;
+
+    memset(Frame, 0, sizeof(Frame));
+    Frame[0] = 0x88;
+    Frame[1] = 0x41;
+    memset(&Info, 0, sizeof(Info));
+    Info.Qsel = RTW_QSEL_BE;
+    Info.Rate = 0x10;
+    Info.RateId = RTW_RATEID_BGN_TEST;
+    Info.MacId = 0;
+    Info.FirmwareRate = TRUE;
+    Info.Bandwidth = 2;
+    Info.HwEncrypt = TRUE;
+
+    RtwTxBuildDescriptor(Descriptor, Frame, sizeof(Frame), &Info);
+    CHECK(((Le32(Descriptor + 4) >> RTW_TXD_W1_SEC_TYPE_SHIFT) & 3) == RTW_TXD_W1_SEC_TYPE_AES);
+    CHECK(RTW_TX_DATA_SLOTS >= 256);
+}
+
 int
 main(void)
 {
     TestDescriptor();
+    TestHwEncryptDescriptor();
     TestQueueFrame();
     TestReclaim();
     TestPort();

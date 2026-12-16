@@ -38,6 +38,51 @@ RtwSecEnableRx(
 }
 
 VOID
+RtwSecEnableTx(
+    _In_ PCRTW_IO Io)
+{
+    ASSERT(Io != NULL);
+    ASSERT(Io->Read16 != NULL);
+    ASSERT(Io->Write16 != NULL);
+
+    Io->Write16(Io->Context, RTW_REG_CR, (USHORT)(Io->Read16(Io->Context, RTW_REG_CR) | RTW_CR_MAC_SEC_EN));
+    Io->Write16(Io->Context, RTW_REG_SECCFG, (USHORT)(Io->Read16(Io->Context, RTW_REG_SECCFG) | RTW_SECCFG_TX_MASK));
+}
+
+BOOLEAN
+RtwCcmpWriteHeader(
+    _Inout_updates_bytes_(Capacity) PUCHAR Frame,
+    _Inout_ PULONG Length,
+    _In_ ULONG Capacity,
+    _In_ ULONG HeaderLength,
+    _In_ ULONGLONG Pn,
+    _In_ UCHAR KeyId)
+{
+    PUCHAR Ccmp;
+
+    ASSERT(Frame != NULL);
+    ASSERT(Length != NULL);
+    ASSERT(KeyId < 4);
+
+    if (HeaderLength > *Length || *Length + RTW_CCMP_HEADER_LENGTH > Capacity)
+        return FALSE;
+
+    Ccmp = Frame + HeaderLength;
+    RtlMoveMemory(Ccmp + RTW_CCMP_HEADER_LENGTH, Ccmp, *Length - HeaderLength);
+    Ccmp[0] = (UCHAR)(Pn & 0xFF);
+    Ccmp[1] = (UCHAR)((Pn >> 8) & 0xFF);
+    Ccmp[2] = 0;
+    Ccmp[3] = (UCHAR)(RTW_CCMP_EXT_IV | (KeyId << 6));
+    Ccmp[4] = (UCHAR)((Pn >> 16) & 0xFF);
+    Ccmp[5] = (UCHAR)((Pn >> 24) & 0xFF);
+    Ccmp[6] = (UCHAR)((Pn >> 32) & 0xFF);
+    Ccmp[7] = (UCHAR)((Pn >> 40) & 0xFF);
+    Frame[1] |= RTW_FC1_PROTECTED;
+    *Length += RTW_CCMP_HEADER_LENGTH;
+    return TRUE;
+}
+
+VOID
 RtwSecWriteKey(
     _In_ PCRTW_IO Io,
     _In_ ULONG Entry,
