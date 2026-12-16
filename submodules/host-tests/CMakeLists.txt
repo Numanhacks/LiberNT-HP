@@ -84,6 +84,7 @@ option(HOST_TEST_TASKMGR11 "Run native Task Manager tests" ON)
 option(HOST_TEST_LNTUI "Run native LntUI framework tests" ON)
 option(HOST_TEST_SETUPAPI "Run native device installation tests" ON)
 option(HOST_TEST_DISKMGMT "Build native Disk Management theme tests" ON)
+option(HOST_TEST_SYSTEMSETTINGS "Build native Settings UI tests" ON)
 
 if(BUILD_TESTING AND HOST_TEST_DHCPCSVC)
     add_subdirectory(dhcpcsvc)
@@ -264,6 +265,10 @@ endif()
 
 if(BUILD_TESTING AND HOST_TEST_DISKMGMT)
     add_subdirectory(diskmgmt)
+endif()
+
+if(BUILD_TESTING AND HOST_TEST_SYSTEMSETTINGS)
+    add_subdirectory(systemsettings)
 endif()
 
 if(BUILD_TESTING AND HOST_TEST_MSGINA)
