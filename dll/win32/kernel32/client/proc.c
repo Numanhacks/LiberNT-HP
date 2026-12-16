@@ -3089,7 +3089,8 @@ BasepCreateUserProcess(IN HANDLE UserToken,
     {
         PRTL_USER_PROCESS_PARAMETERS Parent = NtCurrentPeb()->ProcessParameters;
 
-        DuplicateStdHandles = !InheritHandles;
+        ASSERT((HandleList == NULL) == (HandleCount == 0));
+        DuplicateStdHandles = !InheritHandles || (HandleList != NULL);
         if (!(StartupInfo->dwFlags & (STARTF_USEHOTKEY | STARTF_SHELLPRIVATE)))
         {
             ProcessParameters->StandardInput = Parent->StandardInput;
@@ -5373,9 +5374,20 @@ StartScan:
     RtlFreeUnicodeString(&VdmString);
     VdmString.Buffer = NULL;
 
+    if (InheritHandleList)
+    {
+        Status = BasepRestrictInheritedHandles(ProcessHandle, InheritHandleList, InheritHandleCount, &StartupInfo, Peb->ProcessParameters->CurrentDirectory.Handle);
+        if (!NT_SUCCESS(Status))
+        {
+            BaseSetLastNTError(Status);
+            Result = FALSE;
+            goto Quickie;
+        }
+    }
+
     /* Non-VDM console applications usually inherit handles unless specified */
     if (!(VdmBinaryType) &&
-        !(bInheritHandles) &&
+        (!(bInheritHandles) || (InheritHandleList != NULL)) &&
         !(StartupInfo.dwFlags & STARTF_USESTDHANDLES) &&
         !((dwCreationFlags | NoWindow) & (CREATE_NO_WINDOW |
                                           CREATE_NEW_CONSOLE |
@@ -5410,17 +5422,6 @@ StartScan:
                                  NullHandles,
                                  sizeof(NullHandles),
                                  NULL);
-        }
-    }
-
-    if (InheritHandleList)
-    {
-        Status = BasepRestrictInheritedHandles(ProcessHandle, InheritHandleList, InheritHandleCount, &StartupInfo, Peb->ProcessParameters->CurrentDirectory.Handle);
-        if (!NT_SUCCESS(Status))
-        {
-            BaseSetLastNTError(Status);
-            Result = FALSE;
-            goto Quickie;
         }
     }
 
