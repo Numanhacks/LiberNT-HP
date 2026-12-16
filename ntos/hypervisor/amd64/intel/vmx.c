@@ -1177,7 +1177,11 @@ vmx_init(struct vm *vm, pmap_t pmap)
 	    guest_msr_rw(vmx, MSR_SYSENTER_CS_MSR) ||
 	    guest_msr_rw(vmx, MSR_SYSENTER_ESP_MSR) ||
 	    guest_msr_rw(vmx, MSR_SYSENTER_EIP_MSR) ||
+#ifdef __REACTOS__
+	    guest_msr_ro(vmx, MSR_EFER) ||
+#else
 	    guest_msr_rw(vmx, MSR_EFER) ||
+#endif
 	    guest_msr_ro(vmx, MSR_TSC) ||
 	    ((cap_rdpid || cap_rdtscp) && guest_msr_ro(vmx, MSR_TSC_AUX)))
 		panic("vmx_init: error setting guest msr access");
@@ -2716,6 +2720,12 @@ vmx_exit_process(struct vmx *vmx, struct vmx_vcpu *vcpu, struct vm_exit *vmexit)
 	case EXIT_REASON_HLT:
 		vmm_stat_incr(vcpu->vcpu, VMEXIT_HLT, 1);
 		SDT_PROBE3(vmm, vmx, exit, halt, vmx, vcpuid, vmexit);
+#ifdef __REACTOS__
+		if (HvpHaltInPlace(vcpu->vcpu)) {
+			handled = HANDLED;
+			break;
+		}
+#endif
 		vmexit->exitcode = VM_EXITCODE_HLT;
 		vmexit->u.hlt.rflags = vmcs_read(VMCS_GUEST_RFLAGS);
 		if (virtual_interrupt_delivery)
@@ -3351,6 +3361,11 @@ vmx_run(void *vcpui, register_t rip, pmap_t pmap, struct vm_eventinfo *evinfo)
 		    "%#llx/%#llx", __func__, vmcs_guest_rip(), rip));
 
 		handled = UNHANDLED;
+#ifdef __REACTOS__
+		/* A guest that has just halted is often woken soon, and while this waits for it no IPI is needed */
+		if (vcpu->vcpu->HaltInGuest && !vcpu->halted)
+			HvpPollHalt(vcpu->vcpu, (vmcs_read(VMCS_GUEST_RFLAGS) & PSL_I) != 0);
+#endif
 		/*
 		 * Interrupts are disabled from this point on until the
 		 * guest starts executing. This is done for the following
@@ -3516,6 +3531,10 @@ vmx_run(void *vcpui, register_t rip, pmap_t pmap, struct vm_eventinfo *evinfo)
 			enable_intr();
 #ifdef __REACTOS__
 			hv_vmcs_state(vmcs)->launched = 1;
+			if (!vcpu->efer_cached) {
+				vcpu->guest_efer = vmcs_read(VMCS_GUEST_IA32_EFER);
+				vcpu->efer_cached = 1;
+			}
 #endif
 			handled = vmx_exit_process(vmx, vcpu, vmexit);
 		} else {
@@ -3743,6 +3762,27 @@ vmx_shadow_reg(int reg)
 	return (shreg);
 }
 
+#ifdef __REACTOS__
+/*
+ * The guest's writes to EFER exit, so only LMA can differ from the copy, and after a VM exit LMA is
+ * CR0.PG && LME: VM entry requires it (SDM 26.3.1.1) and the processor keeps it so while the guest runs.
+ */
+static int
+vmx_get_cached_efer(struct vmx_vcpu *vcpu, int running, uint64_t *retval)
+{
+	uint64_t cr0;
+	int error;
+
+	error = vmcs_getreg(vcpu->vmcs, running, VMCS_IDENT(VMCS_GUEST_CR0), &cr0);
+	if (error != 0)
+		return (error);
+	*retval = vcpu->guest_efer & ~EFER_LMA;
+	if ((cr0 & CR0_PG) != 0 && (vcpu->guest_efer & EFER_LME) != 0)
+		*retval |= EFER_LMA;
+	return (0);
+}
+
+#endif
 static int
 vmx_getreg(void *vcpui, int reg, uint64_t *retval)
 {
@@ -3764,6 +3804,12 @@ vmx_getreg(void *vcpui, int reg, uint64_t *retval)
 	case VM_REG_GUEST_TPR:
 		*retval = vlapic_get_cr8(vm_lapic(vcpu->vcpu));
 		return (0);
+#ifdef __REACTOS__
+	case VM_REG_GUEST_EFER:
+		if (vcpu->efer_cached)
+			return (vmx_get_cached_efer(vcpu, running, retval));
+		break;
+#endif
 	}
 
 	if (vmxctx_regptr(&vcpu->ctx, reg) != NULL)
@@ -3800,6 +3846,9 @@ vmx_setreg(void *vcpui, int reg, uint64_t val)
 #ifdef __REACTOS__
 	if (reg == VM_REG_GUEST_DR7)
 		vcpu->dr_set_up = 0;
+	/* EFER as its owner left it is read again after the next VM exit */
+	if (reg == VM_REG_GUEST_EFER || reg == VM_REG_GUEST_CR0)
+		vcpu->efer_cached = 0;
 #endif
 
 	if (error == 0) {

@@ -117,63 +117,64 @@ static void Check(int Cond, const char *Label)
 int main(int argc, char **argv)
 {
     unsigned char Junk[512];
-    unsigned char Digest[32];
+    unsigned char Sha256[64], Sha1[64];
     MEM_FILE Mem;
     uint64_t Now = (uint64_t)time(NULL);
 
     memset(Junk, 0x41, sizeof(Junk));
+    memset(Sha256, 0, sizeof(Sha256));
+    memset(Sha1, 0, sizeof(Sha1));
     Mem.Data = Junk;
     Mem.Size = sizeof(Junk);
 
-    Check(CiHashPeImage(MemRead, &Mem, Mem.Size, Digest) == 0,
-          "CiHashPeImage rejects non-PE data");
-    Check(CiVerifyMicrosoftCatalog(MemRead, &Mem, Mem.Size, Now, Digest, sizeof(Digest)) == 0,
-          "CiVerifyMicrosoftCatalog rejects non-DER data");
-    Check(CiVerifyMicrosoftCatalog(MemRead, &Mem, Mem.Size, Now, Digest, 16) == 0,
-          "CiVerifyMicrosoftCatalog rejects non-SHA256 digest size");
+    Check(CiImageDigest(MemRead, &Mem, Mem.Size, 0, Sha256) == 0,
+          "CiImageDigest rejects non-PE data");
+    Check(CiCatalogListsImage(Junk, sizeof(Junk), Sha256, Sha1, Now) == 0,
+          "CiCatalogListsImage rejects non-DER data");
 
     if (argc >= 3)
     {
         size_t DllSize = 0, CatSize = 0;
         unsigned char *Dll = ReadAll(argv[1], &DllSize);
         unsigned char *Cat = ReadAll(argv[2], &CatSize);
-        MEM_FILE DllFile, CatFile;
-        unsigned char PeDigest[32], BadDigest[32];
+        MEM_FILE DllFile;
+        unsigned char Bad256[64], Bad1[64];
 
         Check(Dll != NULL && Cat != NULL, "Loaded WHQL DLL and catalog fixtures");
         if (Dll && Cat)
         {
             DllFile.Data = Dll;
             DllFile.Size = DllSize;
-            CatFile.Data = Cat;
-            CatFile.Size = CatSize;
 
-            Check(CiHashPeImage(MemRead, &DllFile, DllFile.Size, PeDigest) == 1,
-                  "CiHashPeImage hashes WHQL driver DLL");
+            Check(CiImageDigest(MemRead, &DllFile, DllFile.Size, 0, Sha256) == 1 &&
+                  CiImageDigest(MemRead, &DllFile, DllFile.Size, 1, Sha1) == 1,
+                  "CiImageDigest hashes WHQL driver DLL");
 
-            Check(CiVerifyMicrosoftCatalog(MemRead, &CatFile, CatFile.Size, Now, PeDigest, sizeof(PeDigest)) == 1,
-                  "CiVerifyMicrosoftCatalog accepts genuine WHQL catalog + DLL digest");
+            Check(CiCatalogListsImage(Cat, CatSize, Sha256, Sha1, Now) == 1,
+                  "CiCatalogListsImage accepts genuine WHQL catalog + DLL digest");
 
-            memcpy(BadDigest, PeDigest, sizeof(BadDigest));
-            BadDigest[0] ^= 0x01;
-            Check(CiVerifyMicrosoftCatalog(MemRead, &CatFile, CatFile.Size, Now, BadDigest, sizeof(BadDigest)) == 0,
-                  "CiVerifyMicrosoftCatalog rejects mismatched DLL digest");
+            memcpy(Bad256, Sha256, sizeof(Bad256));
+            memcpy(Bad1, Sha1, sizeof(Bad1));
+            Bad256[0] ^= 0x01;
+            Bad1[0] ^= 0x01;
+            Check(CiCatalogListsImage(Cat, CatSize, Bad256, Bad1, Now) == 0,
+                  "CiCatalogListsImage rejects mismatched DLL digest");
 
             if (DllSize > 0x1000)
             {
-                unsigned char TamperedDigest[32];
                 Dll[0x1000] ^= 0xFF;
-                Check(CiHashPeImage(MemRead, &DllFile, DllFile.Size, TamperedDigest) == 1 &&
-                      memcmp(TamperedDigest, PeDigest, sizeof(PeDigest)) != 0,
+                Check(CiImageDigest(MemRead, &DllFile, DllFile.Size, 0, Bad256) == 1 &&
+                      memcmp(Bad256, Sha256, 32) != 0,
                       "Tampering DLL changes PE Authenticode hash");
-                Check(CiVerifyMicrosoftCatalog(MemRead, &CatFile, CatFile.Size, Now, TamperedDigest, sizeof(TamperedDigest)) == 0,
-                      "CiVerifyMicrosoftCatalog rejects tampered DLL");
+                Check(CiImageDigest(MemRead, &DllFile, DllFile.Size, 1, Bad1) == 1 &&
+                      CiCatalogListsImage(Cat, CatSize, Bad256, Bad1, Now) == 0,
+                      "CiCatalogListsImage rejects tampered DLL");
                 Dll[0x1000] ^= 0xFF;
             }
 
             Cat[CatSize / 2] ^= 0x01;
-            Check(CiVerifyMicrosoftCatalog(MemRead, &CatFile, CatFile.Size, Now, PeDigest, sizeof(PeDigest)) == 0,
-                  "CiVerifyMicrosoftCatalog rejects tampered catalog");
+            Check(CiCatalogListsImage(Cat, CatSize, Sha256, Sha1, Now) == 0,
+                  "CiCatalogListsImage rejects tampered catalog");
             Cat[CatSize / 2] ^= 0x01;
         }
         free(Dll);

@@ -188,6 +188,7 @@ TestPortAndHalt(VOID)
     ok_int((int)Exit.VpContext.Rip, CODE_ADDRESS + 3);
     ok_int(Exit.VpContext.InstructionLength, 2);
     ok_int(Exit.VpContext.ExecutionState.Cr0Pe, 0);
+    ok_int(Exit.VpContext.ExecutionState.EferLma, 0);
     ok_hr(SetRegister(&Guest, WHvX64RegisterRip, Exit.VpContext.Rip + Exit.VpContext.InstructionLength), S_OK);
 
     Run(&Guest, &Exit);
@@ -330,6 +331,151 @@ TestInterrupt(VOID)
     DeleteGuest(&Guest);
 }
 
+typedef struct _REQUEST
+{
+    PGUEST Guest;
+    volatile LONG Done;
+} REQUEST, *PREQUEST;
+
+/* Requests the interrupt once the guest says it is about to halt */
+static
+DWORD
+WINAPI
+RequestWhenHalting(
+    _In_ PVOID Parameter)
+{
+    PREQUEST Request = Parameter;
+    WHV_INTERRUPT_CONTROL Interrupt = { 0 };
+
+    while (*(volatile UCHAR *)(Request->Guest->Memory + 0x2000) == 0 && !Request->Done)
+        YieldProcessor();
+
+    Interrupt.Type = WHvX64InterruptTypeFixed;
+    Interrupt.DestinationMode = WHvX64InterruptDestinationModePhysical;
+    Interrupt.TriggerMode = WHvX64InterruptTriggerModeEdge;
+    Interrupt.Destination = 0;
+    Interrupt.Vector = 0x40;
+    return (DWORD)WHvRequestInterrupt(Request->Guest->Partition, &Interrupt, sizeof(Interrupt));
+}
+
+/* An interrupt requested by another thread while the processor runs ends the guest's halt */
+static
+VOID
+TestInterruptFromAnotherThread(VOID)
+{
+    static const UCHAR Code[] =
+    {
+        0xC6, 0x06, 0x00, 0x20, 0x01,       /* mov byte [2000h], 1 */
+        0xFB,                               /* sti */
+        0xF4,                               /* hlt */
+        0xE6, 0x80,                         /* out 80h, al */
+        0xF4                                /* hlt */
+    };
+    static const UCHAR Handler[] =
+    {
+        0xB0, 0x77,                         /* mov al, 77h */
+        0xCF                                /* iret */
+    };
+    static ULONG Apic[1024];
+    WHV_RUN_VP_EXIT_CONTEXT Exit;
+    REQUEST Request = { 0 };
+    UINT32 Written = 0;
+    DWORD Result = MAXDWORD;
+    HANDLE Thread;
+    GUEST Guest;
+
+    if (!CreateGuest(&Guest, TRUE))
+    {
+        DeleteGuest(&Guest);
+        return;
+    }
+    LoadCode(&Guest, Code, sizeof(Code));
+    CopyMemory(Guest.Memory + 0x3000, Handler, sizeof(Handler));
+    *(USHORT *)(Guest.Memory + 0x40 * 4) = 0x3000;
+    *(USHORT *)(Guest.Memory + 0x40 * 4 + 2) = 0;
+
+    ok_hr(WHvGetVirtualProcessorInterruptControllerState2(Guest.Partition, 0, Apic, sizeof(Apic), &Written), S_OK);
+    Apic[0xF0 / 4] |= 0x100;
+    ok_hr(WHvSetVirtualProcessorInterruptControllerState2(Guest.Partition, 0, Apic, sizeof(Apic)), S_OK);
+
+    Request.Guest = &Guest;
+    Thread = CreateThread(NULL, 0, RequestWhenHalting, &Request, 0, NULL);
+    ok(Thread != NULL, "CreateThread failed with %lu\n", GetLastError());
+    if (Thread == NULL)
+    {
+        DeleteGuest(&Guest);
+        return;
+    }
+
+    Run(&Guest, &Exit);
+    ok_int(Exit.ExitReason, WHvRunVpExitReasonX64IoPortAccess);
+    ok_int(Exit.IoPortAccess.PortNumber, 0x80);
+    ok_int((int)(Exit.IoPortAccess.Rax & 0xFF), 0x77);
+    ok_int(Guest.Memory[0x2000], 1);
+
+    InterlockedExchange(&Request.Done, 1);
+    ok_int(WaitForSingleObject(Thread, INFINITE), WAIT_OBJECT_0);
+    ok(GetExitCodeThread(Thread, &Result), "GetExitCodeThread failed with %lu\n", GetLastError());
+    ok_hr((HRESULT)Result, S_OK);
+    CloseHandle(Thread);
+
+    DeleteGuest(&Guest);
+}
+
+/* The guest writes EFER: the bits it may set are kept, and a reserved one raises #GP */
+static
+VOID
+TestEferWrites(VOID)
+{
+    static const UCHAR Code[] =
+    {
+        0x66, 0xB9, 0x80, 0x00, 0x00, 0xC0, /* mov ecx, C0000080h */
+        0x0F, 0x32,                         /* rdmsr */
+        0x66, 0x89, 0xC6,                   /* mov esi, eax */
+        0x66, 0x0D, 0x01, 0x08, 0x00, 0x00, /* or eax, 801h */
+        0x0F, 0x30,                         /* wrmsr */
+        0x0F, 0x32,                         /* rdmsr */
+        0x66, 0x89, 0xC7,                   /* mov edi, eax */
+        0x66, 0x0D, 0x00, 0x02, 0x00, 0x00, /* or eax, 200h */
+        0x0F, 0x30,                         /* wrmsr */
+        0x0F, 0x32,                         /* rdmsr */
+        0x66, 0x89, 0xC5,                   /* mov ebp, eax */
+        0xF4                                /* hlt */
+    };
+    static const UCHAR Handler[] =
+    {
+        0xC6, 0x06, 0x00, 0x21, 0x01,       /* mov byte [2100h], 1 */
+        0x55,                               /* push bp */
+        0x89, 0xE5,                         /* mov bp, sp */
+        0x83, 0x46, 0x02, 0x02,             /* add word [bp+2], 2 */
+        0x5D,                               /* pop bp */
+        0xCF                                /* iret */
+    };
+    WHV_RUN_VP_EXIT_CONTEXT Exit;
+    GUEST Guest;
+
+    if (!CreateGuest(&Guest, FALSE))
+    {
+        DeleteGuest(&Guest);
+        return;
+    }
+    LoadCode(&Guest, Code, sizeof(Code));
+    CopyMemory(Guest.Memory + 0x3000, Handler, sizeof(Handler));
+    *(USHORT *)(Guest.Memory + 13 * 4) = 0x3000;
+    *(USHORT *)(Guest.Memory + 13 * 4 + 2) = 0;
+
+    Run(&Guest, &Exit);
+    ok_int(Exit.ExitReason, WHvRunVpExitReasonX64Halt);
+    ok_int(Exit.VpContext.ExecutionState.EferLma, 0);
+    ok_int((int)GetRegister(&Guest, WHvX64RegisterRsi), 0);
+    ok_int((int)GetRegister(&Guest, WHvX64RegisterRdi), 0x801);
+    ok_int(Guest.Memory[0x2100], 1);
+    ok_int((int)GetRegister(&Guest, WHvX64RegisterRbp), 0x801);
+    ok_int((int)GetRegister(&Guest, WHvX64RegisterEfer), 0x801);
+
+    DeleteGuest(&Guest);
+}
+
 /* 64-bit code in the first 2 MB, with the page of the local APIC at its usual address */
 static
 VOID
@@ -366,6 +512,40 @@ EnterLongMode(
     Values[5].Segment.Selector = 16;
     Values[5].Segment.Attributes = 0xC093;
     ok_hr(WHvSetVirtualProcessorRegisters(Guest->Partition, 0, Names, 6, Values), S_OK);
+}
+
+/* A 64-bit guest reads EFER, with LMA set, and writes it back with one more bit */
+static
+VOID
+TestEferInLongMode(VOID)
+{
+    static const UCHAR Code[] =
+    {
+        0xB9, 0x80, 0x00, 0x00, 0xC0,       /* mov ecx, C0000080h */
+        0x0F, 0x32,                         /* rdmsr */
+        0x83, 0xC8, 0x01,                   /* or eax, 1 */
+        0x0F, 0x30,                         /* wrmsr */
+        0x0F, 0x32,                         /* rdmsr */
+        0xF4                                /* hlt */
+    };
+    WHV_RUN_VP_EXIT_CONTEXT Exit;
+    GUEST Guest;
+
+    if (!CreateGuest(&Guest, FALSE))
+    {
+        DeleteGuest(&Guest);
+        return;
+    }
+    LoadCode(&Guest, Code, sizeof(Code));
+    EnterLongMode(&Guest);
+
+    Run(&Guest, &Exit);
+    ok_int(Exit.ExitReason, WHvRunVpExitReasonX64Halt);
+    ok_int(Exit.VpContext.ExecutionState.EferLma, 1);
+    ok_int((int)GetRegister(&Guest, WHvX64RegisterRax), 0x501);
+    ok_int((int)GetRegister(&Guest, WHvX64RegisterEfer), 0x501);
+
+    DeleteGuest(&Guest);
 }
 
 /* Sums an array with SSE in 64-bit mode, with paging on, and leaves the result in memory and in XMM0 */
@@ -578,6 +758,104 @@ TestSyscallMsrs(VOID)
     DeleteGuest(&Guest);
 }
 
+/* STAR and SFMASK keep the guest's values whether or not they equal the ones of the system that runs it */
+static
+VOID
+TestSyscallTargetAndMask(VOID)
+{
+    static const UCHAR Change[] =
+    {
+        0x66, 0xB9, 0x81, 0x00, 0x00, 0xC0, /* mov ecx, C0000081h (STAR) */
+        0x0F, 0x32,                         /* rdmsr */
+        0x66, 0x89, 0xD6,                   /* mov esi, edx */
+        0x66, 0xB9, 0x84, 0x00, 0x00, 0xC0, /* mov ecx, C0000084h (SFMASK) */
+        0x0F, 0x32,                         /* rdmsr */
+        0x66, 0x89, 0xC7,                   /* mov edi, eax */
+        0x66, 0xB9, 0x81, 0x00, 0x00, 0xC0, /* mov ecx, C0000081h */
+        0x66, 0x31, 0xC0,                   /* xor eax, eax */
+        0x66, 0xBA, 0x08, 0x00, 0x1B, 0x00, /* mov edx, 001B0008h */
+        0x0F, 0x30,                         /* wrmsr */
+        0x66, 0xB9, 0x84, 0x00, 0x00, 0xC0, /* mov ecx, C0000084h */
+        0x66, 0xB8, 0x00, 0x77, 0x04, 0x00, /* mov eax, 00047700h */
+        0x66, 0x31, 0xD2,                   /* xor edx, edx */
+        0x0F, 0x30,                         /* wrmsr */
+        0x66, 0xB9, 0x81, 0x00, 0x00, 0xC0, /* mov ecx, C0000081h */
+        0x0F, 0x32,                         /* rdmsr */
+        0x66, 0x89, 0xD3,                   /* mov ebx, edx */
+        0x66, 0xB9, 0x84, 0x00, 0x00, 0xC0, /* mov ecx, C0000084h */
+        0x0F, 0x32,                         /* rdmsr */
+        0x66, 0x89, 0xC5,                   /* mov ebp, eax */
+        0xF4                                /* hlt */
+    };
+    static const UCHAR Restore[] =
+    {
+        0x66, 0xB9, 0x81, 0x00, 0x00, 0xC0, /* mov ecx, C0000081h */
+        0x66, 0x31, 0xC0,                   /* xor eax, eax */
+        0x66, 0xBA, 0x10, 0x00, 0x23, 0x00, /* mov edx, 00230010h */
+        0x0F, 0x30,                         /* wrmsr */
+        0x66, 0xB9, 0x84, 0x00, 0x00, 0xC0, /* mov ecx, C0000084h */
+        0x66, 0xB8, 0x00, 0x47, 0x00, 0x00, /* mov eax, 00004700h */
+        0x66, 0x31, 0xD2,                   /* xor edx, edx */
+        0x0F, 0x30,                         /* wrmsr */
+        0x66, 0xB9, 0x81, 0x00, 0x00, 0xC0, /* mov ecx, C0000081h */
+        0x0F, 0x32,                         /* rdmsr */
+        0x66, 0x89, 0xD3,                   /* mov ebx, edx */
+        0x66, 0xB9, 0x84, 0x00, 0x00, 0xC0, /* mov ecx, C0000084h */
+        0x0F, 0x32,                         /* rdmsr */
+        0x66, 0x89, 0xC5,                   /* mov ebp, eax */
+        0xF4                                /* hlt */
+    };
+    static const UCHAR Read[] =
+    {
+        0x66, 0xB9, 0x81, 0x00, 0x00, 0xC0, /* mov ecx, C0000081h */
+        0x0F, 0x32,                         /* rdmsr */
+        0x66, 0x89, 0xD6,                   /* mov esi, edx */
+        0x66, 0xB9, 0x84, 0x00, 0x00, 0xC0, /* mov ecx, C0000084h */
+        0x0F, 0x32,                         /* rdmsr */
+        0x66, 0x89, 0xC7,                   /* mov edi, eax */
+        0xF4                                /* hlt */
+    };
+    WHV_RUN_VP_EXIT_CONTEXT Exit;
+    GUEST Guest;
+
+    if (!CreateGuest(&Guest, FALSE))
+    {
+        DeleteGuest(&Guest);
+        return;
+    }
+
+    /* The values a 64-bit Windows kernel uses */
+    ok_hr(SetRegister(&Guest, WHvX64RegisterStar, 0x0023001000000000ULL), S_OK);
+    ok_hr(SetRegister(&Guest, WHvX64RegisterSfmask, 0x4700), S_OK);
+    LoadCode(&Guest, Change, sizeof(Change));
+    Run(&Guest, &Exit);
+    ok_int(Exit.ExitReason, WHvRunVpExitReasonX64Halt);
+    ok_int((int)GetRegister(&Guest, WHvX64RegisterRsi), 0x00230010);
+    ok_int((int)GetRegister(&Guest, WHvX64RegisterRdi), 0x4700);
+    ok_int((int)GetRegister(&Guest, WHvX64RegisterRbx), 0x001B0008);
+    ok_int((int)GetRegister(&Guest, WHvX64RegisterRbp), 0x47700);
+    ok(GetRegister(&Guest, WHvX64RegisterStar) == 0x001B000800000000ULL, "STAR is 0x%I64x\n", GetRegister(&Guest, WHvX64RegisterStar));
+    ok(GetRegister(&Guest, WHvX64RegisterSfmask) == 0x47700, "SFMASK is 0x%I64x\n", GetRegister(&Guest, WHvX64RegisterSfmask));
+
+    LoadCode(&Guest, Restore, sizeof(Restore));
+    Run(&Guest, &Exit);
+    ok_int(Exit.ExitReason, WHvRunVpExitReasonX64Halt);
+    ok_int((int)GetRegister(&Guest, WHvX64RegisterRbx), 0x00230010);
+    ok_int((int)GetRegister(&Guest, WHvX64RegisterRbp), 0x4700);
+    ok(GetRegister(&Guest, WHvX64RegisterStar) == 0x0023001000000000ULL, "STAR is 0x%I64x\n", GetRegister(&Guest, WHvX64RegisterStar));
+    ok(GetRegister(&Guest, WHvX64RegisterSfmask) == 0x4700, "SFMASK is 0x%I64x\n", GetRegister(&Guest, WHvX64RegisterSfmask));
+
+    ok_hr(SetRegister(&Guest, WHvX64RegisterStar, 0x0013000800000000ULL), S_OK);
+    ok_hr(SetRegister(&Guest, WHvX64RegisterSfmask, 0x300), S_OK);
+    LoadCode(&Guest, Read, sizeof(Read));
+    Run(&Guest, &Exit);
+    ok_int(Exit.ExitReason, WHvRunVpExitReasonX64Halt);
+    ok_int((int)GetRegister(&Guest, WHvX64RegisterRsi), 0x00130008);
+    ok_int((int)GetRegister(&Guest, WHvX64RegisterRdi), 0x300);
+
+    DeleteGuest(&Guest);
+}
+
 /* A guest that is offered the branch history control can turn it on */
 static
 VOID
@@ -648,10 +926,14 @@ START_TEST(RunVirtualProcessor)
     TestPortAndHalt();
     TestMemoryAndCpuid();
     TestInterrupt();
+    TestInterruptFromAnotherThread();
+    TestEferWrites();
     TestLongMode();
+    TestEferInLongMode();
     TestCpuidStates();
     TestUnmap();
     TestLocalApicRegisters();
     TestSyscallMsrs();
+    TestSyscallTargetAndMask();
     TestBranchHistoryControl();
 }

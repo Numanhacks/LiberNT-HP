@@ -362,6 +362,20 @@ vmx_msr_guest_init(struct vmx *vmx, struct vmx_vcpu *vcpu)
 	return;
 }
 
+#ifdef __REACTOS__
+/* A guest value equal to the host's is already in the processor, so neither direction writes it */
+static __inline void
+vmx_msr_switch(struct vmx_vcpu *vcpu, u_int num, int idx, bool to_guest)
+{
+	uint64_t guest = vcpu->guest_msrs[idx];
+
+	KASSERT(KeGetCurrentIrql() >= DISPATCH_LEVEL, ("guest syscall MSRs switched while preemptible"));
+	/* TODO: a value that differs from the host's (SFMASK of a Linux guest) costs a WRMSR each way per run; the VMCS MSR-load lists would spare the traps under another hypervisor */
+	if (guest != host_msrs[idx])
+		wrmsr(num, to_guest ? guest : host_msrs[idx]);
+}
+#endif
+
 void
 vmx_msr_guest_enter(struct vmx_vcpu *vcpu)
 {
@@ -378,12 +392,16 @@ vmx_msr_guest_enter(struct vmx_vcpu *vcpu)
 #else
 	update_pcb_bases(curpcb);
 #endif
+#ifdef __REACTOS__
+	vmx_msr_switch(vcpu, MSR_LSTAR, IDX_MSR_LSTAR, true);
+	vmx_msr_switch(vcpu, MSR_STAR, IDX_MSR_STAR, true);
+	vmx_msr_switch(vcpu, MSR_SF_MASK, IDX_MSR_SF_MASK, true);
+#else
 	wrmsr(MSR_LSTAR, vcpu->guest_msrs[IDX_MSR_LSTAR]);
-#ifndef __REACTOS__
 	wrmsr(MSR_CSTAR, vcpu->guest_msrs[IDX_MSR_CSTAR]);
-#endif
 	wrmsr(MSR_STAR, vcpu->guest_msrs[IDX_MSR_STAR]);
 	wrmsr(MSR_SF_MASK, vcpu->guest_msrs[IDX_MSR_SF_MASK]);
+#endif
 	wrmsr(MSR_KGSBASE, vcpu->guest_msrs[IDX_MSR_KGSBASE]);
 }
 
@@ -411,12 +429,16 @@ vmx_msr_guest_exit(struct vmx_vcpu *vcpu)
 	vcpu->guest_msrs[IDX_MSR_KGSBASE] = rdmsr(MSR_KGSBASE);
 
 	/* Restore host MSRs */
+#ifdef __REACTOS__
+	vmx_msr_switch(vcpu, MSR_LSTAR, IDX_MSR_LSTAR, false);
+	vmx_msr_switch(vcpu, MSR_STAR, IDX_MSR_STAR, false);
+	vmx_msr_switch(vcpu, MSR_SF_MASK, IDX_MSR_SF_MASK, false);
+#else
 	wrmsr(MSR_LSTAR, host_msrs[IDX_MSR_LSTAR]);
-#ifndef __REACTOS__
 	wrmsr(MSR_CSTAR, host_msrs[IDX_MSR_CSTAR]);
-#endif
 	wrmsr(MSR_STAR, host_msrs[IDX_MSR_STAR]);
 	wrmsr(MSR_SF_MASK, host_msrs[IDX_MSR_SF_MASK]);
+#endif
 
 #ifdef __REACTOS__
 	wrmsr(MSR_KGSBASE, vcpu->host_kgsbase);
@@ -528,6 +550,31 @@ vmx_rdmsr(struct vmx_vcpu *vcpu, u_int num, uint64_t *val, bool *retu)
 	return (error);
 }
 
+#ifdef __REACTOS__
+/*
+ * IA32_EFER as the SDM defines it (Vol. 4, table 2-2, and Vol. 3A, 9.8.5): SCE, LME and NXE can be
+ * written, LMA is read only, the other bits are reserved, and LME cannot change while paging is on.
+ */
+static bool
+vmx_wrmsr_efer(struct vmx_vcpu *vcpu, uint64_t val)
+{
+	uint64_t efer, allowed = EFER_SCE | EFER_LME | EFER_LMA;
+
+	if ((amd_feature & AMDID_NX) != 0)
+		allowed |= EFER_NXE;
+	if ((val & ~allowed) != 0)
+		return (false);
+	efer = vmcs_read(VMCS_GUEST_IA32_EFER);
+	if ((vmcs_read(VMCS_GUEST_CR0) & CR0_PG) != 0 && ((val ^ efer) & EFER_LME) != 0)
+		return (false);
+	val = (val & ~EFER_LMA) | (efer & EFER_LMA);
+	vmcs_write(VMCS_GUEST_IA32_EFER, val);
+	vcpu->guest_efer = val;
+	KASSERT(vcpu->efer_cached, ("guest EFER written before it was read"));
+	return (true);
+}
+
+#endif
 int
 vmx_wrmsr(struct vmx_vcpu *vcpu, u_int num, uint64_t val, bool *retu)
 {
@@ -552,6 +599,10 @@ vmx_wrmsr(struct vmx_vcpu *vcpu, u_int num, uint64_t val, bool *retu)
 	case MSR_SF_MASK:
 		vcpu->guest_msrs[num == MSR_STAR ? IDX_MSR_STAR : IDX_MSR_SF_MASK] = val;
 		wrmsr(num, val);
+		break;
+	case MSR_EFER:
+		if (!vmx_wrmsr_efer(vcpu, val))
+			vm_inject_gp(vcpu->vcpu);
 		break;
 #endif
 	case MSR_MCG_CAP:

@@ -15,6 +15,7 @@ KMT_TESTFUNC Test_DxgkDeviceWork;
 KMT_TESTFUNC Test_DxgkHotPlugWork;
 KMT_TESTFUNC Test_DxgkChildConnectionRecord;
 KMT_TESTFUNC Test_DxgkChildDescriptor;
+KMT_TESTFUNC Test_DxgkChildPanelRotation;
 KMT_TESTFUNC Test_DxgkDisplayDetectControl;
 KMT_TESTFUNC Test_DxgkPostDisplayHandoff;
 KMT_TESTFUNC Test_DxgkStopScreen;
@@ -152,6 +153,7 @@ KMT_TESTFUNC Test_FsRtlExtrasNames;
 KMT_TESTFUNC Test_FsRtlExtrasMisc;
 KMT_TESTFUNC Test_FsRtlExtrasVdl;
 KMT_TESTFUNC Test_FsRtlExtrasEcpIrp;
+KMT_TESTFUNC Test_FsRtlExtrasNotify;
 KMT_TESTFUNC Test_WheaApi;
 KMT_TESTFUNC Test_PsAvailableCpus;
 KMT_TESTFUNC Test_PsPrefetching;
@@ -597,6 +599,7 @@ const KMT_TEST TestList[] =
     { "DxgkHotPlugWork",                   Test_DxgkHotPlugWork },
     { "DxgkChildConnectionRecord",         Test_DxgkChildConnectionRecord },
     { "DxgkChildDescriptor",               Test_DxgkChildDescriptor },
+    { "DxgkChildPanelRotation",            Test_DxgkChildPanelRotation },
     { "DxgkDisplayDetectControl",          Test_DxgkDisplayDetectControl },
     { "DxgkPostDisplayHandoff",            Test_DxgkPostDisplayHandoff },
     { "DxgkStopScreen",                    Test_DxgkStopScreen },
@@ -1066,6 +1069,7 @@ const KMT_TEST TestList[] =
     { "FsRtlExtrasMisc",                     Test_FsRtlExtrasMisc },
     { "FsRtlExtrasVdl",                      Test_FsRtlExtrasVdl },
     { "FsRtlExtrasEcpIrp",                   Test_FsRtlExtrasEcpIrp },
+    { "FsRtlExtrasNotify",                   Test_FsRtlExtrasNotify },
     { "WheaApi",                            Test_WheaApi },
     { "PsAvailableCpus",                    Test_PsAvailableCpus },
     { "PsPrefetching",                      Test_PsPrefetching },
