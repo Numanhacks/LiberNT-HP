@@ -1,6 +1,6 @@
 # PROJECT:     LiberNT host-native tests
 # LICENSE:     GPL-2.0-or-later (https://spdx.org/licenses/GPL-2.0-or-later)
-# PURPOSE:     Network debugger transport host tests
+# PURPOSE:     Network debugger host tests
 # COPYRIGHT:   Copyright 2026 mikuta0407 <mikuta0407@mikuta0407.net>
 
 add_executable(kdlog_usb_test kdlog-usb-test.c)
@@ -11,3 +11,5 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME kdnet.address_wait COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/address-wait-test.py
         --root ${REACTOS_HOST_SOURCE_ROOT} --cc ${CMAKE_C_COMPILER})
 endif()
+
+host_c_test(NAME kdnet.share SOURCE t_kdshare.c COMPONENT kdnet)
