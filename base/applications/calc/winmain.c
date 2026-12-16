@@ -1464,11 +1464,6 @@ static INT_PTR CALLBACK DlgMainProc(HWND hWnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_DRAWITEM:
         return SubclassButtonProc(hWnd, wp, lp);
 
-    case WM_SETTINGCHANGE:
-        if (lp && _wcsicmp((LPCWSTR)lp, L"ImmersiveColorSet") == 0)
-            CalcApplyTheme(hWnd);
-        return TRUE;
-
     case WM_INITDIALOG:
 #ifdef DISABLE_HTMLHELP_SUPPORT
         EnableMenuItem(GetMenu(hWnd), IDM_HELP_HELP, MF_BYCOMMAND | MF_GRAYED);
@@ -1961,6 +1956,8 @@ static INT_PTR CALLBACK DlgMainProc(HWND hWnd, UINT msg, WPARAM wp, LPARAM lp)
         break;
 
     case WM_SETTINGCHANGE:
+        if (lp && _wcsicmp((LPCWSTR)lp, L"ImmersiveColorSet") == 0)
+            CalcApplyTheme(hWnd);
         return OnSettingChange(hWnd, wp, lp);
 
     case WM_THEMECHANGED:
