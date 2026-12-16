@@ -1,5 +1,7 @@
 # AGENTS.md
 
+On the `hp-laptop` branch, read `HANDOFF.md` first: it has the current state, the build and update steps, and the work in progress.
+
 This file introduces LiberNT and sets the working rules and engineering criteria for everyone who changes it: human contributors, AI agents and other automated tools. Start with the introduction; the rules follow it.
 
 ## About LiberNT
