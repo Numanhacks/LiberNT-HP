@@ -372,6 +372,184 @@ ExtractZipImage(
 }
 
 static BOOL
+EnsureParentDirectories(
+    _In_ PCWSTR FilePath)
+{
+    WCHAR Dir[MAX_PATH];
+    PWSTR Cursor;
+
+    if (FAILED(StringCchCopyW(Dir, ARRAYSIZE(Dir), FilePath)))
+        return FALSE;
+
+    for (Cursor = Dir; *Cursor; Cursor++)
+    {
+        if (*Cursor == L'\\' && Cursor > Dir && Cursor[-1] != L':')
+        {
+            *Cursor = UNICODE_NULL;
+            if (!CreateDirectoryW(Dir, NULL) && GetLastError() != ERROR_ALREADY_EXISTS)
+                return FALSE;
+            *Cursor = L'\\';
+        }
+    }
+    return TRUE;
+}
+
+static BOOL
+BuildSafeDeltaPath(
+    _In_ PCWSTR OutDir,
+    _In_reads_(NameLength) PCSTR EntryName,
+    _In_ ULONG NameLength,
+    _Out_writes_(MAX_PATH) PWSTR FullPath)
+{
+    WCHAR Rel[MAX_PATH];
+    ULONG Index;
+    int WideLen;
+
+    if (NameLength == 0 || NameLength >= MAX_PATH)
+        return FALSE;
+    if (EntryName[0] == '/' || EntryName[0] == '\\')
+        return FALSE;
+
+    WideLen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, EntryName, (int)NameLength, Rel, ARRAYSIZE(Rel) - 1);
+    if (WideLen <= 0)
+        return FALSE;
+    Rel[WideLen] = UNICODE_NULL;
+
+    for (Index = 0; Index < (ULONG)WideLen; Index++)
+    {
+        if (Rel[Index] == L'/')
+            Rel[Index] = L'\\';
+        if (Rel[Index] == L':' || Rel[Index] < L' ')
+            return FALSE;
+        if (Rel[Index] == L'.' && Rel[Index + 1] == L'.' &&
+            (Index == 0 || Rel[Index - 1] == L'\\') &&
+            (Rel[Index + 2] == UNICODE_NULL || Rel[Index + 2] == L'\\'))
+        {
+            return FALSE;
+        }
+    }
+
+    return SUCCEEDED(StringCchPrintfW(FullPath, MAX_PATH, L"%s\\%s", OutDir, Rel));
+}
+
+DWORD
+ExtractZipDelta(
+    _In_ PCWSTR ZipPath,
+    _In_ PCWSTR OutDir,
+    _In_opt_ PUPDATE_PROGRESS Progress,
+    _In_opt_ PVOID Context)
+{
+    BYTE Local[ZIP_LOCAL_SIZE];
+    LARGE_INTEGER FileSize;
+    ULONGLONG DirectoryOffset = 0, DirectorySize = 0;
+    ULONGLONG TotalDone = 0, TotalCompressed = 0;
+    PBYTE Directory = NULL;
+    HANDLE Zip;
+    ULONG Offset;
+    DWORD Error = ERROR_INVALID_DATA;
+
+    Zip = CreateFileW(ZipPath, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+    if (Zip == INVALID_HANDLE_VALUE)
+        return GetLastError();
+
+    if (!GetFileSizeEx(Zip, &FileSize) ||
+        !FindCentralDirectory(Zip, (ULONGLONG)FileSize.QuadPart, &DirectoryOffset, &DirectorySize) ||
+        (Directory = HeapAlloc(ProcessHeap, 0, (SIZE_T)DirectorySize + 1)) == NULL ||
+        !ReadAt(Zip, DirectoryOffset, Directory, (DWORD)DirectorySize))
+    {
+        if (Directory)
+            HeapFree(ProcessHeap, 0, Directory);
+        CloseHandle(Zip);
+        return Error;
+    }
+
+    Offset = 0;
+    while (Offset + ZIP_CENTRAL_SIZE <= DirectorySize)
+    {
+        const BYTE *Record = Directory + Offset;
+        ULONG NameLen, ExtraLen, CommentLen;
+        ZIP_ENTRY Entry;
+
+        if (Le32(Record) != ZIP_CENTRAL_SIGNATURE)
+            goto Cleanup;
+        NameLen = Le16(Record + 28);
+        ExtraLen = Le16(Record + 30);
+        CommentLen = Le16(Record + 32);
+        if (Offset + ZIP_CENTRAL_SIZE + NameLen + ExtraLen + CommentLen > DirectorySize)
+            goto Cleanup;
+        Entry.Compressed = Le32(Record + 20);
+        Entry.Uncompressed = Le32(Record + 24);
+        Entry.Offset = Le32(Record + 42);
+        ReadZip64Sizes(Record + ZIP_CENTRAL_SIZE + NameLen, ExtraLen, &Entry,
+                       Entry.Uncompressed == MAXULONG, Entry.Compressed == MAXULONG, Entry.Offset == MAXULONG);
+        TotalCompressed += Entry.Compressed;
+        Offset += ZIP_CENTRAL_SIZE + NameLen + ExtraLen + CommentLen;
+    }
+
+    Error = ERROR_SUCCESS;
+    Offset = 0;
+    while (Error == ERROR_SUCCESS && Offset + ZIP_CENTRAL_SIZE <= DirectorySize)
+    {
+        const BYTE *Record = Directory + Offset;
+        PCSTR EntryName = (PCSTR)(Record + ZIP_CENTRAL_SIZE);
+        ULONG NameLen = Le16(Record + 28);
+        ULONG ExtraLen = Le16(Record + 30);
+        ULONG CommentLen = Le16(Record + 32);
+        WCHAR OutPath[MAX_PATH];
+        ZIP_ENTRY Entry;
+        HANDLE Out;
+
+        Offset += ZIP_CENTRAL_SIZE + NameLen + ExtraLen + CommentLen;
+        if (NameLen == 0 || EntryName[NameLen - 1] == '/' || EntryName[NameLen - 1] == '\\')
+            continue;
+
+        Entry.Method = Le16(Record + 10);
+        Entry.Crc = Le32(Record + 16);
+        Entry.Compressed = Le32(Record + 20);
+        Entry.Uncompressed = Le32(Record + 24);
+        Entry.Offset = Le32(Record + 42);
+        ReadZip64Sizes(Record + ZIP_CENTRAL_SIZE + NameLen, ExtraLen, &Entry,
+                       Entry.Uncompressed == MAXULONG, Entry.Compressed == MAXULONG, Entry.Offset == MAXULONG);
+
+        if ((Entry.Method != ZIP_STORED && Entry.Method != ZIP_DEFLATED) ||
+            !BuildSafeDeltaPath(OutDir, EntryName, NameLen, OutPath) ||
+            !ReadAt(Zip, Entry.Offset, Local, sizeof(Local)) ||
+            Le32(Local) != ZIP_LOCAL_SIGNATURE)
+        {
+            Error = ERROR_INVALID_DATA;
+            break;
+        }
+        if (!EnsureParentDirectories(OutPath))
+        {
+            Error = GetLastError() ? GetLastError() : ERROR_PATH_NOT_FOUND;
+            break;
+        }
+        Out = CreateFileW(OutPath, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (Out == INVALID_HANDLE_VALUE)
+        {
+            Error = GetLastError();
+            break;
+        }
+        Error = CopyEntryData(Zip, Out, &Entry,
+                              Entry.Offset + ZIP_LOCAL_SIZE + Le16(Local + 26) + Le16(Local + 28),
+                              NULL, NULL);
+        if (Error == ERROR_SUCCESS && !FlushFileBuffers(Out))
+            Error = GetLastError();
+        CloseHandle(Out);
+        if (Error != ERROR_SUCCESS)
+            DeleteFileW(OutPath);
+        TotalDone += Entry.Compressed;
+        if (Error == ERROR_SUCCESS && Progress && !Progress(Context, TotalDone, TotalCompressed))
+            Error = ERROR_CANCELLED;
+    }
+
+Cleanup:
+    HeapFree(ProcessHeap, 0, Directory);
+    CloseHandle(Zip);
+    return Error;
+}
+
+static BOOL
 GetIsoName(
     _In_reads_bytes_(ISO_RECORD_NAME + 256) const BYTE* Record,
     _Out_writes_z_(ISO_NAME_CHARS) PSTR Name)

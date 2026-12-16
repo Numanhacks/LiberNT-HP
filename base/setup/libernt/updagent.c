@@ -84,6 +84,10 @@ typedef struct _UPDATE_INFO
     WCHAR TagName[128];
     WCHAR Url[1024];
     WCHAR Sha256[65];
+    ULONG DeltaFromBuild;
+    ULONGLONG DeltaSize;
+    WCHAR DeltaUrl[1024];
+    WCHAR DeltaSha256[65];
     PWSTR Notes;
 } UPDATE_INFO, *PUPDATE_INFO;
 
@@ -493,6 +497,8 @@ DownloadFile(
     if (SUCCEEDED(hr))
         hr = IBackgroundCopyJob_AddFile(Job, Url, LocalPath);
     if (SUCCEEDED(hr))
+        IBackgroundCopyJob_SetPriority(Job, BG_JOB_PRIORITY_FOREGROUND);
+    if (SUCCEEDED(hr))
         hr = IBackgroundCopyJob_SetNoProgressTimeout(Job, BITS_NO_PROGRESS / 1000);
     if (SUCCEEDED(hr))
         hr = IBackgroundCopyJob_Resume(Job);
@@ -744,6 +750,10 @@ CheckForUpdate(
     CopyJsonString(Json, "tag_name", Info->TagName, ARRAYSIZE(Info->TagName));
     CopyJsonString(Json, "url", Info->Url, ARRAYSIZE(Info->Url));
     CopyJsonString(Json, "sha256", Info->Sha256, ARRAYSIZE(Info->Sha256));
+    Info->DeltaFromBuild = (ULONG)JsonNumber(Json, "delta_from_build");
+    Info->DeltaSize = JsonNumber(Json, "delta_size");
+    CopyJsonString(Json, "delta_url", Info->DeltaUrl, ARRAYSIZE(Info->DeltaUrl));
+    CopyJsonString(Json, "delta_sha256", Info->DeltaSha256, ARRAYSIZE(Info->DeltaSha256));
     Info->Notes = JsonString(Json, "notes", UPDATE_NOTES_MAX);
     Info->Available = JsonBoolean(Json, "available") && Info->TagId != 0 && Info->Url[0] &&
                       Info->Size != 0 && IsSha256(Info->Sha256) &&
@@ -891,6 +901,109 @@ WriteStagedRequest(
     return Error;
 }
 
+static BOOL
+ShouldUseDeltaUpdate(
+    _In_ ULONG CurrentBuild,
+    _In_ const UPDATE_INFO *Info)
+{
+    return CurrentBuild != 0 &&
+           Info->DeltaFromBuild != 0 &&
+           CurrentBuild >= Info->DeltaFromBuild &&
+           Info->DeltaUrl[0] != UNICODE_NULL &&
+           Info->DeltaSize != 0 &&
+           IsSha256(Info->DeltaSha256);
+}
+
+static DWORD
+ScheduleDeltaTree(
+    _In_ PCWSTR StageRoot,
+    _In_ PCWSTR TargetRoot)
+{
+    WIN32_FIND_DATAW FindData;
+    WCHAR Pattern[MAX_PATH];
+    HANDLE Find;
+    DWORD Error = ERROR_SUCCESS;
+
+    if (FAILED(StringCchPrintfW(Pattern, ARRAYSIZE(Pattern), L"%s\\*", StageRoot)))
+        return ERROR_BUFFER_OVERFLOW;
+
+    Find = FindFirstFileW(Pattern, &FindData);
+    if (Find == INVALID_HANDLE_VALUE)
+        return GetLastError() == ERROR_FILE_NOT_FOUND ? ERROR_SUCCESS : GetLastError();
+
+    do
+    {
+        WCHAR Src[MAX_PATH], Dst[MAX_PATH];
+
+        if (wcscmp(FindData.cFileName, L".") == 0 || wcscmp(FindData.cFileName, L"..") == 0)
+            continue;
+        if (FAILED(StringCchPrintfW(Src, ARRAYSIZE(Src), L"%s\\%s", StageRoot, FindData.cFileName)) ||
+            FAILED(StringCchPrintfW(Dst, ARRAYSIZE(Dst), L"%s\\%s", TargetRoot, FindData.cFileName)))
+        {
+            Error = ERROR_BUFFER_OVERFLOW;
+            break;
+        }
+        if (FindData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+        {
+            CreateDirectoryW(Dst, NULL);
+            Error = ScheduleDeltaTree(Src, Dst);
+        }
+        else if (!MoveFileExW(Src, Dst, MOVEFILE_REPLACE_EXISTING | MOVEFILE_DELAY_UNTIL_REBOOT))
+        {
+            Error = GetLastError();
+        }
+    } while (Error == ERROR_SUCCESS && FindNextFileW(Find, &FindData));
+
+    FindClose(Find);
+    return Error;
+}
+
+static DWORD
+StageDeltaUpdate(
+    _Inout_ PSTAGE_CONTEXT Context)
+{
+    WCHAR Zip[MAX_PATH], DeltaDir[MAX_PATH], Drive[MAX_PATH];
+    WIN32_FILE_ATTRIBUTE_DATA Attributes;
+    HRESULT hr;
+    DWORD Error;
+
+    StagePath(L"delta.zip", Zip);
+    StagePath(L"Delta", DeltaDir);
+    if (!GetEnvironmentVariableW(L"SystemDrive", Drive, ARRAYSIZE(Drive)))
+        StringCchCopyW(Drive, ARRAYSIZE(Drive), L"C:");
+
+    Context->Step = StageDownload;
+    hr = DownloadFile(Update.DeltaUrl, Zip, StageProgress, Context);
+    if (FAILED(hr))
+        return HRESULT_CODE(hr) == ERROR_CANCELLED ? ERROR_CANCELLED : (DWORD)hr;
+
+    Context->Step = StageVerify;
+    StageProgress(Context, 0, 0);
+    if (!GetFileAttributesExW(Zip, GetFileExInfoStandard, &Attributes) ||
+        (((ULONGLONG)Attributes.nFileSizeHigh << 32) | Attributes.nFileSizeLow) != Update.DeltaSize ||
+        !HashMatches(Zip, Update.DeltaSha256))
+    {
+        DeleteFileW(Zip);
+        return ERROR_INVALID_DATA;
+    }
+
+    Context->Step = StageExtract;
+    CreateDirectoryW(DeltaDir, NULL);
+    Error = ExtractZipDelta(Zip, DeltaDir, StageProgress, Context);
+    DeleteFileW(Zip);
+    if (Error != ERROR_SUCCESS)
+        return Error;
+
+    Context->Step = StagePrepare;
+    StageProgress(Context, 0, 0);
+    Error = ScheduleDeltaTree(DeltaDir, Drive);
+    if (Error == ERROR_SUCCESS)
+        Error = WriteStagedRequest(Update.DeltaSha256, NULL, NULL);
+    if (Error == ERROR_SUCCESS)
+        SetCompletionCommand(TRUE);
+    return Error;
+}
+
 static DWORD
 StageUpdate(
     _Inout_ PSTAGE_CONTEXT Context)
@@ -915,6 +1028,15 @@ StageUpdate(
     if (Error != ERROR_SUCCESS)
         return Error;
     SetFileAttributesW(Path, FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM);
+
+    if (ShouldUseDeltaUpdate(LocalBuild, &Update))
+    {
+        Error = StageDeltaUpdate(Context);
+        if (Error == ERROR_SUCCESS || Error == ERROR_CANCELLED)
+            return Error;
+        DPRINT1("Delta update failed with %lu; falling back to full image\n", Error);
+    }
+
     if (GetDiskFreeSpaceExW(Path, &FreeBytes, NULL, NULL) &&
         FreeBytes.QuadPart < Update.Size + STAGE_SPACE_MARGIN)
     {

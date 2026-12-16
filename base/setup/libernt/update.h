@@ -107,6 +107,13 @@ ExtractZipImage(
     _In_opt_ PUPDATE_PROGRESS Progress,
     _In_opt_ PVOID Context);
 
+DWORD
+ExtractZipDelta(
+    _In_ PCWSTR ZipPath,
+    _In_ PCWSTR OutDir,
+    _In_opt_ PUPDATE_PROGRESS Progress,
+    _In_opt_ PVOID Context);
+
 BOOL
 IsStageDirectoryTrusted(
     _In_ PCWSTR Path);
