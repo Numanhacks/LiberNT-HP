@@ -42,6 +42,7 @@ BOOL gbCompositionEnabled = FALSE;
 typedef struct _REDIRECT_ENTRY
 {
     PWND         Wnd;
+    PWND         DxOwnerWnd;
     WND_REDIRECT Redirect;
     DWM_CAPTION_CACHE FrontCaption;
     RECTL        WindowRect;   /* last position submitted to the compositor    */
@@ -2474,6 +2475,17 @@ IntCompositionOnWindowDestroy(_In_ PWND Wnd)
         if (g_GlWindows[i] == Wnd)
             g_GlWindows[i] = NULL;
 
+    for (i = 0; Wnd != NULL && i < g_RedirectHighWater; i++)
+    {
+        if (g_Redirects[i].DxOwnerWnd == Wnd)
+        {
+            IntCompositionFreeSurface(&g_Redirects[i].Redirect, FALSE);
+            g_Redirects[i].Wnd = NULL;
+            g_Redirects[i].DxOwnerWnd = NULL;
+            g_RedirectWnds[i] = NULL;
+        }
+    }
+
     e = IntCompositionFind(Wnd);
     if (e == NULL)
         return;
@@ -2490,6 +2502,7 @@ IntCompositionOnWindowDestroy(_In_ PWND Wnd)
     IntCompositionFreeBlur(e);
     IntCompositionRetirePulledFront(e);
     e->Wnd = NULL;
+    e->DxOwnerWnd = NULL;
     g_RedirectWnds[e - g_Redirects] = NULL;
     e->WindowRectValid = FALSE;
 }
@@ -4130,6 +4143,15 @@ IntCompositionExportDxLayer(
     _In_ LONG FrozenCy,
     _Out_ PRECTL Visible);
 
+static VOID
+IntCompositionEmitChildDxLayers(
+    _In_ PWND TopWnd,
+    _In_ REDIRECT_ENTRY *TopEntry,
+    _In_ const RECTL *Shown,
+    _Inout_ PULONG Count,
+    _Inout_ PBOOL ReadyDamage,
+    _Inout_ PRECTL rcContent);
+
 /*
  * NtUserDwmGetFrame (ONEPARAM_ROUTINE_DWMGETFRAME): hand the user-mode dwm.exe
  * one frame. Fills the dwm-provided buffer with [header][DWM_WIN...][pixels]:
@@ -5024,6 +5046,7 @@ IntCompositionDwmGetFrame(_In_ PVOID pUser)
                 e->Redirect.psurfFront;
         }
         count++;
+        IntCompositionEmitChildDxLayers(w, e, &Shown, &count, &ReadyDamage, &rcContent);
 
         /* A publication alone replaces only the client layer; the frame,
          * shadow and placement it is composed with are unchanged. A resized
@@ -5603,6 +5626,149 @@ IntCompositionValidDxLayer(_In_ const DWM_DX_SURFACE_EXCHANGE *Request)
 }
 
 static VOID
+IntCompositionEmitChildDxLayers(
+    _In_ PWND TopWnd,
+    _In_ REDIRECT_ENTRY *TopEntry,
+    _In_ const RECTL *Shown,
+    _Inout_ PULONG Count,
+    _Inout_ PBOOL ReadyDamage,
+    _Inout_ PRECTL rcContent)
+{
+    ULONG i;
+
+    ASSERT(UserIsEnteredExclusive());
+    ASSERT(TopWnd != NULL);
+    ASSERT(TopEntry != NULL);
+    ASSERT(TopEntry->DxOwnerWnd == NULL);
+
+    if ((TopWnd->style & WS_MINIMIZE) || TopEntry->AnimFlags != 0)
+        return;
+
+    for (i = 0; i < g_RedirectHighWater && *Count < DWM_MAX_WINDOWS; i++)
+    {
+        REDIRECT_ENTRY *Child = &g_Redirects[i];
+        PDWM_WIN Win;
+        DWM_DX_PUBLICATION *Publication;
+        ULONG DrawWidth, DrawHeight;
+        BOOL ChildDxPending, ChildDamaged;
+
+        if (Child->DxOwnerWnd != TopWnd || Child->Wnd == NULL ||
+            Child->Redirect.DxGlobalShare == 0 || Child->Redirect.DxPublishedUpdateId == 0 ||
+            !(Child->Wnd->style & WS_VISIBLE))
+        {
+            continue;
+        }
+
+        Win = &g_DwmFrameWindows[*Count];
+        RtlZeroMemory(Win, sizeof(*Win));
+        Win->x = Shown->left;
+        Win->y = Shown->top;
+        Win->cx = Shown->right - Shown->left;
+        Win->cy = Shown->bottom - Shown->top;
+        Win->SurfaceId = i;
+        Win->DxGlobalShare = Child->Redirect.DxGlobalShare;
+        Win->DxGeneration = Child->Redirect.DxGeneration;
+        Win->DxAdapterLuid = Child->Redirect.DxAdapterLuid;
+        Win->DxUpdateId = Child->Redirect.DxPublishedUpdateId;
+        Publication = IntCompositionCurrentDxPublication(Child);
+        if (Publication != NULL)
+        {
+            Publication->Delivered = TRUE;
+            Publication->Idle = FALSE;
+        }
+        IntCompositionExportDxLayer(TopWnd, &Child->Redirect, FALSE, 0, 0, &Win->DxClip);
+        Win->DxClientX = Child->Redirect.DxClientX;
+        Win->DxClientY = Child->Redirect.DxClientY;
+        Win->DxWidth = Child->Redirect.DxInfo.Width;
+        Win->DxHeight = Child->Redirect.DxInfo.Height;
+        DrawWidth = Child->Redirect.DxDrawWidth ? Child->Redirect.DxDrawWidth : Child->Redirect.DxInfo.Width;
+        DrawHeight = Child->Redirect.DxDrawHeight ? Child->Redirect.DxDrawHeight : Child->Redirect.DxInfo.Height;
+        Win->DxDrawWidth = DrawWidth;
+        Win->DxDrawHeight = DrawHeight;
+        Win->DxSourceX = Child->Redirect.DxSourceX;
+        Win->DxSourceY = Child->Redirect.DxSourceY;
+        Win->DxSourceWidth = Child->Redirect.DxSourceWidth ? Child->Redirect.DxSourceWidth : Child->Redirect.DxInfo.Width;
+        Win->DxSourceHeight = Child->Redirect.DxSourceHeight ? Child->Redirect.DxSourceHeight : Child->Redirect.DxInfo.Height;
+        Win->DxPitch = Child->Redirect.DxInfo.Pitch;
+        Win->DxFormat = Child->Redirect.DxInfo.Format;
+        if (Child->Redirect.DxFlags & DWM_DX_PUBLISH_RETAINED)
+            Win->LayerFlags |= DWM_WINDOW_DX_RETAINED;
+        if (Child->Redirect.DxFlags & DWM_DX_PUBLISH_PREMULTIPLIED)
+            Win->LayerFlags |= DWM_WINDOW_DX_PREMULTIPLIED_ALPHA;
+        ChildDxPending = Child->Redirect.DxPublishedUpdateId > Child->Redirect.DxConsumedUpdateId;
+        ChildDamaged = Child->Damaged || ChildDxPending ||
+                       Child->Redirect.DxFrameWidth != DrawWidth ||
+                       Child->Redirect.DxFrameHeight != DrawHeight ||
+                       Child->Redirect.DxFrameClientX != Child->Redirect.DxClientX ||
+                       Child->Redirect.DxFrameClientY != Child->Redirect.DxClientY;
+        Child->Damaged = FALSE;
+        Win->Damaged = ChildDamaged ? 1 : 0;
+        if (ChildDamaged)
+        {
+            RECTL Bounds;
+
+            *ReadyDamage = TRUE;
+            Bounds.left = Shown->left + Child->Redirect.DxClientX;
+            Bounds.top = Shown->top + Child->Redirect.DxClientY;
+            Bounds.right = Bounds.left + (LONG)DrawWidth;
+            Bounds.bottom = Bounds.top + (LONG)DrawHeight;
+            RECTL_bUnionRect(rcContent, rcContent, &Bounds);
+            Child->Redirect.DxFrameWidth = DrawWidth;
+            Child->Redirect.DxFrameHeight = DrawHeight;
+            Child->Redirect.DxFrameClientX = Child->Redirect.DxClientX;
+            Child->Redirect.DxFrameClientY = Child->Redirect.DxClientY;
+        }
+        (*Count)++;
+    }
+}
+
+static REDIRECT_ENTRY *
+IntCompositionResolveDxTarget(
+    _In_ PWND SourceWnd,
+    _In_ PWND TopWnd,
+    _Inout_ REDIRECT_ENTRY *TopEntry,
+    _In_ ULONGLONG RequestWindow,
+    _In_ ULONG Action)
+{
+    REDIRECT_ENTRY *ChildEntry;
+
+    ASSERT(SourceWnd != NULL);
+    ASSERT(TopWnd != NULL);
+    ASSERT(TopEntry != NULL);
+    ASSERT(TopEntry->DxOwnerWnd == NULL);
+
+    if (SourceWnd == TopWnd)
+        return TopEntry;
+
+    ChildEntry = IntCompositionFind(SourceWnd);
+    if (ChildEntry != NULL)
+    {
+        ASSERT(ChildEntry->DxOwnerWnd == TopWnd);
+        return ChildEntry;
+    }
+
+    if (TopEntry->Redirect.DxWindow == 0 ||
+        TopEntry->Redirect.DxWindow == RequestWindow)
+    {
+        return TopEntry;
+    }
+
+    if (Action != DWM_DX_SURFACE_REGISTER &&
+        Action != DWM_DX_SURFACE_PUBLISH)
+    {
+        return NULL;
+    }
+
+    ChildEntry = IntCompositionAlloc(SourceWnd);
+    if (ChildEntry == NULL)
+        return NULL;
+
+    ChildEntry->DxOwnerWnd = TopWnd;
+    ChildEntry->Redirect.Virtual = TopEntry->Redirect.Virtual;
+    return ChildEntry;
+}
+
+static VOID
 IntCompositionSetDxLayer(
     _In_ PWND SourceWnd,
     _In_ PWND TopWnd,
@@ -5964,6 +6130,9 @@ IntCompositionDwmDxSurface(_In_ PVOID pUser)
     }
     if (Entry == NULL)
         return STATUS_NOT_FOUND;
+    Entry = IntCompositionResolveDxTarget(SourceWnd, TopWnd, Entry, Request.Window, Request.Action);
+    if (Entry == NULL)
+        return STATUS_NOT_FOUND;
 
     switch (Request.Action)
     {
@@ -6222,6 +6391,13 @@ IntCompositionDwmDxSurface(_In_ PVOID pUser)
             }
             IntCompositionFreeDxSurface(&Entry->Redirect);
             IntCompositionDamageDxPublication(Entry, TopWnd);
+            if (Entry->DxOwnerWnd != NULL)
+            {
+                ASSERT(Entry->DxOwnerWnd == TopWnd);
+                Entry->Wnd = NULL;
+                Entry->DxOwnerWnd = NULL;
+                g_RedirectWnds[Entry - g_Redirects] = NULL;
+            }
             break;
 
         case DWM_DX_SURFACE_PLACE:
@@ -7244,6 +7420,7 @@ IntCompositionSetEnabled(_In_ BOOL bEnable)
                 IntCompositionFreeBlur(&g_Redirects[i]);
                 IntCompositionReleasePulledFront(&g_Redirects[i]);
                 g_Redirects[i].Wnd = NULL;
+                g_Redirects[i].DxOwnerWnd = NULL;
                 g_RedirectWnds[i] = NULL;
             }
         }
