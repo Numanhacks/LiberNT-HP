@@ -8472,6 +8472,44 @@ DxgkVidPnQueryTargetMonitorPreferredSize(
     return FALSE;
 }
 
+static ULONG
+DxgkpSelectMaxOfferedRefreshRate(
+    _In_opt_ PDXGKP_VIDPN_TARGET_MODESET TargetSet,
+    _In_ UINT Width,
+    _In_ UINT Height,
+    _In_ ULONG FallbackRate)
+{
+    D3DDDI_RATIONAL BestFreq = { 0, 0 };
+    SIZE_T Index;
+
+    ASSERT(Width != 0);
+    ASSERT(Height != 0);
+
+    for (Index = 0; TargetSet != NULL && Index < TargetSet->NumModes; Index++)
+    {
+        CONST D3DKMDT_VIDEO_SIGNAL_INFO *Offered = &TargetSet->Modes[Index].VideoSignalInfo;
+
+        if (Offered->ActiveSize.cx != Width ||
+            Offered->ActiveSize.cy != Height ||
+            !DxgkpIsRefreshRateSpecified(&Offered->VSyncFreq))
+        {
+            continue;
+        }
+        if (BestFreq.Denominator == 0 ||
+            (ULONGLONG)Offered->VSyncFreq.Numerator * BestFreq.Denominator >
+                (ULONGLONG)BestFreq.Numerator * Offered->VSyncFreq.Denominator)
+        {
+            BestFreq = Offered->VSyncFreq;
+        }
+    }
+
+    if (BestFreq.Denominator == 0)
+        return FallbackRate;
+
+    return (ULONG)(((ULONGLONG)BestFreq.Numerator + BestFreq.Denominator / 2) /
+                   BestFreq.Denominator);
+}
+
 BOOLEAN
 DxgkVidPnQueryMonitorPreferredMode(
     _In_ PDXGKRNL_ADAPTER Adapter,
@@ -8506,33 +8544,17 @@ DxgkVidPnQueryMonitorPreferredMode(
             Signal->VSyncFreq.Denominator != 0)
         {
             PDXGKP_VIDPN_TARGET_MODESET TargetSet = VidPn->TargetModeSets[TargetIndex];
-            ULONG OfferedRate = 0;
+            ULONG FallbackRate;
 
             *Width = Signal->ActiveSize.cx;
             *Height = Signal->ActiveSize.cy;
-            *RefreshRate = (ULONG)(((ULONGLONG)Signal->VSyncFreq.Numerator +
+            FallbackRate = (ULONG)(((ULONGLONG)Signal->VSyncFreq.Numerator +
                                     Signal->VSyncFreq.Denominator / 2) /
                                    Signal->VSyncFreq.Denominator);
-            for (Index = 0; TargetSet != NULL && Index < TargetSet->NumModes; Index++)
-            {
-                CONST D3DKMDT_VIDEO_SIGNAL_INFO *Offered = &TargetSet->Modes[Index].VideoSignalInfo;
-                ULONG Rate;
-
-                if (Offered->ActiveSize.cx != Signal->ActiveSize.cx ||
-                    Offered->ActiveSize.cy != Signal->ActiveSize.cy ||
-                    !DxgkpIsRefreshRateSpecified(&Offered->VSyncFreq))
-                    continue;
-                Rate = Offered->VSyncFreq.Numerator / Offered->VSyncFreq.Denominator;
-                if (Rate == *RefreshRate)
-                {
-                    OfferedRate = 0;
-                    break;
-                }
-                if (OfferedRate == 0)
-                    OfferedRate = Rate;
-            }
-            if (OfferedRate != 0)
-                *RefreshRate = OfferedRate;
+            *RefreshRate = DxgkpSelectMaxOfferedRefreshRate(TargetSet,
+                                                            Signal->ActiveSize.cx,
+                                                            Signal->ActiveSize.cy,
+                                                            FallbackRate);
         }
     }
     KeReleaseMutex(&Adapter->VidPnMutex, FALSE);

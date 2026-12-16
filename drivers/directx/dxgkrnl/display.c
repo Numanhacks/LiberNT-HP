@@ -1193,35 +1193,66 @@ DxgkpGetTargetModeDimensions(
     }
 }
 
-static VOID
-DxgkpFindDefaultTargetMode(
+static BOOLEAN
+DxgkpSelectHighestRefreshTargetMode(
     _In_ PDXGKP_VIDPN_TARGET_MODESET TgtSet,
+    _In_ UINT TargetWidth,
+    _In_ UINT TargetHeight,
     _Inout_ SIZE_T *Index)
 {
     BOOLEAN Found = FALSE;
+    D3DDDI_RATIONAL BestFreq = { 0, 0 };
     SIZE_T i;
+
+    ASSERT(TgtSet != NULL);
+    ASSERT(Index != NULL);
+    ASSERT(TargetWidth != 0);
+    ASSERT(TargetHeight != 0);
 
     for (i = 0; i < TgtSet->NumModes; i++)
     {
         CONST D3DDDI_RATIONAL *VSync = &TgtSet->Modes[i].VideoSignalInfo.VSyncFreq;
         UINT Width;
         UINT Height;
+        BOOLEAN Specified;
 
         DxgkpGetTargetModeDimensions(&TgtSet->Modes[i], &Width, &Height);
-        if (Width != 1024 || Height != 768)
+        if (Width != TargetWidth || Height != TargetHeight)
             continue;
+
+        Specified = VSync->Denominator != 0 &&
+                    VSync->Numerator != 0 &&
+                    VSync->Numerator != D3DKMDT_FREQUENCY_NOTSPECIFIED &&
+                    VSync->Numerator != D3DKMDT_FREQUENCY_UNINITIALIZED &&
+                    VSync->Denominator != D3DKMDT_FREQUENCY_NOTSPECIFIED &&
+                    VSync->Denominator != D3DKMDT_FREQUENCY_UNINITIALIZED &&
+                    VSync->Numerator >= VSync->Denominator;
         if (!Found)
         {
             *Index = i;
             Found = TRUE;
+            if (Specified)
+                BestFreq = *VSync;
         }
-        if (VSync->Denominator != 0 &&
-            ((ULONGLONG)VSync->Numerator + VSync->Denominator / 2) / VSync->Denominator == 60)
+        else if (Specified &&
+                 (BestFreq.Denominator == 0 ||
+                  (ULONGLONG)VSync->Numerator * BestFreq.Denominator >
+                      (ULONGLONG)BestFreq.Numerator * VSync->Denominator))
         {
             *Index = i;
-            return;
+            BestFreq = *VSync;
         }
     }
+
+    return Found;
+}
+
+static VOID
+DxgkpFindDefaultTargetMode(
+    _In_ PDXGKP_VIDPN_TARGET_MODESET TgtSet,
+    _Inout_ SIZE_T *Index)
+{
+    (VOID)DxgkpSelectHighestRefreshTargetMode(TgtSet, 1024, 768, Index);
 }
 
 static BOOLEAN
@@ -3117,8 +3148,19 @@ DxgkpDisplayCommitVidPnCandidateWithTarget(
             {
                 if (TgtSet->Modes[i].Preference == D3DKMDT_MP_PREFERRED)
                 {
+                    UINT PreferredWidth;
+                    UINT PreferredHeight;
+
                     TargetIndex = i;
                     FoundPreferredTarget = TRUE;
+                    DxgkpGetTargetModeDimensions(&TgtSet->Modes[i],
+                                                 &PreferredWidth,
+                                                 &PreferredHeight);
+                    if (PreferredWidth != 0 && PreferredHeight != 0)
+                        (VOID)DxgkpSelectHighestRefreshTargetMode(TgtSet,
+                                                                  PreferredWidth,
+                                                                  PreferredHeight,
+                                                                  &TargetIndex);
                     break;
                 }
             }
@@ -3127,22 +3169,10 @@ DxgkpDisplayCommitVidPnCandidateWithTarget(
                 Adapter->PostDisplayWidth > 0 && Adapter->PostDisplayHeight > 0)
             {
                 /* No monitor timing to go on; fall back to the POST/GOP size. */
-                for (i = 0; i < TgtSet->NumModes; i++)
-                {
-                    UINT CandidateWidth;
-                    UINT CandidateHeight;
-
-                    DxgkpGetTargetModeDimensions(&TgtSet->Modes[i],
-                                                 &CandidateWidth,
-                                                 &CandidateHeight);
-
-                    if (CandidateWidth == Adapter->PostDisplayWidth &&
-                        CandidateHeight == Adapter->PostDisplayHeight)
-                    {
-                        TargetIndex = i;
-                        break;
-                    }
-                }
+                (VOID)DxgkpSelectHighestRefreshTargetMode(TgtSet,
+                                                          Adapter->PostDisplayWidth,
+                                                          Adapter->PostDisplayHeight,
+                                                          &TargetIndex);
             }
             else if (!FoundPreferredTarget)
             {
