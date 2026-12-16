@@ -602,7 +602,6 @@ RtwBringUp(
     RtwSendChipInfo(Adapter);
     KeWaitForSingleObject(&Adapter->TxLock, Executive, KernelMode, FALSE, NULL);
     RtwSecEnableRx(&Adapter->Io);
-    RtwSecEnableTx(&Adapter->Io);
     KeReleaseMutex(&Adapter->TxLock, FALSE);
     return NDIS_STATUS_SUCCESS;
 }
@@ -1141,12 +1140,6 @@ RtwTxFrame(
     if (Adapter->RaActive)
         RtwTxUseFirmwareRate(Frame, Length, RtwFrameHeaderLength(Frame, Length), Management, RTW_STATION_MACID,
                              Adapter->Ra.RateId, Adapter->Ra.HighestRate, Adapter->Ra.Bandwidth, &Info);
-    if (!Management && (Frame[0] & DOT11_FC0_TYPE_MASK) == DOT11_FC0_TYPE_DATA &&
-        (Frame[1] & DOT11_FC1_PROTECTED) && !(Frame[4] & 0x01) &&
-        Adapter->SoftwareCrypto && Adapter->MgmtKeyValid)
-    {
-        Info.HwEncrypt = TRUE;
-    }
     for (Wait = 0; ; Wait++)
     {
         Status = RtwTxQueueFrame(&Adapter->Io, Ring, Frame, Length, &Info);

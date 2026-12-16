@@ -20,8 +20,9 @@ RtwSoftwareEncrypt(
     _Inout_updates_bytes_(*Length + RSNA_CCMP_HDR_LEN + RSNA_CCMP_MIC_LEN) PUCHAR Frame,
     _Inout_ PULONG Length)
 {
-    ULONG HeaderLength;
+    ULONG HeaderLength, BodyLength;
     ULONGLONG Pn = 0;
+    UCHAR Tk[16];
     BOOLEAN Valid;
 
     if ((Frame[0] & DOT11_FC0_TYPE_MASK) != DOT11_FC0_TYPE_DATA || (Frame[4] & 0x01))
@@ -30,13 +31,23 @@ RtwSoftwareEncrypt(
     NdisAcquireSpinLock(&Adapter->Lock);
     Valid = Adapter->SoftwareCrypto && Adapter->MgmtKeyValid;
     if (Valid)
+    {
         Pn = ++Adapter->MgmtTxPn;
+        RtlCopyMemory(Tk, Adapter->MgmtTk, sizeof(Tk));
+    }
     NdisReleaseSpinLock(&Adapter->Lock);
     if (!Valid)
         return;
 
     HeaderLength = RtwFrameHeaderLength(Frame, *Length);
-    RtwCcmpWriteHeader(Frame, Length, sizeof(Adapter->TxFrame), HeaderLength, Pn, 0);
+    BodyLength = *Length - HeaderLength;
+    RtlMoveMemory(Frame + HeaderLength + RSNA_CCMP_HDR_LEN, Frame + HeaderLength, BodyLength);
+    Frame[1] |= DOT11_FC1_PROTECTED;
+    RsnaCcmpEncrypt(Tk, Frame, HeaderLength, Pn, 0,
+                    Frame + HeaderLength + RSNA_CCMP_HDR_LEN, BodyLength,
+                    Frame + HeaderLength);
+    RtlSecureZeroMemory(Tk, sizeof(Tk));
+    *Length += RSNA_CCMP_HDR_LEN + RSNA_CCMP_MIC_LEN;
 }
 
 NTSTATUS
