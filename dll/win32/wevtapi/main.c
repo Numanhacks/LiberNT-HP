@@ -688,24 +688,39 @@ EVT_HANDLE WINAPI EvtOpenChannelConfig(EVT_HANDLE Session, LPCWSTR ChannelPath, 
     return (EVT_HANDLE)obj;
 }
 
+static BOOL evt_extract_xml_attr(const WCHAR *tag_start, const WCHAR *tag_end,
+                                 const WCHAR *attr, WCHAR *out, DWORD out_len);
+
 EVT_HANDLE WINAPI EvtQuery(EVT_HANDLE session, const WCHAR *path, const WCHAR *query, DWORD flags)
 {
     struct evt_object *obj;
     HANDLE hlog;
+    WCHAR parsed_path[260];
+    const WCHAR *channel = path;
 
     UNREFERENCED_PARAMETER(session);
-    UNREFERENCED_PARAMETER(query);
 
-    if (!path || !path[0])
+    if ((!channel || !channel[0]) && query && query[0])
+    {
+        const WCHAR *sel = wcsstr(query, L"<Select ");
+        const WCHAR *tag_end = sel ? wcschr(sel, L'>') : NULL;
+        if (sel && tag_end && evt_extract_xml_attr(sel, tag_end, L"Path", parsed_path, ARRAY_SIZE(parsed_path)) &&
+            parsed_path[0])
+        {
+            channel = parsed_path;
+        }
+    }
+
+    if (!channel || !channel[0])
     {
         SetLastError(ERROR_INVALID_PARAMETER);
         return NULL;
     }
 
     if (flags & EvtQueryFilePath)
-        hlog = OpenBackupEventLogW(NULL, path);
+        hlog = OpenBackupEventLogW(NULL, channel);
     else
-        hlog = OpenEventLogW(NULL, path);
+        hlog = OpenEventLogW(NULL, channel);
 
     if (!hlog)
     {
@@ -721,7 +736,7 @@ EVT_HANDLE WINAPI EvtQuery(EVT_HANDLE session, const WCHAR *path, const WCHAR *q
     }
     obj->event_log = hlog;
     obj->reverse = (flags & EvtQueryReverseDirection) != 0;
-    lstrcpynW(obj->name, path, ARRAY_SIZE(obj->name));
+    lstrcpynW(obj->name, channel, ARRAY_SIZE(obj->name));
     obj->read_buf_size = 64 * 1024;
     obj->read_buf = malloc(obj->read_buf_size);
     if (!obj->read_buf)
