@@ -46,6 +46,19 @@ GetPackagePathByFullName(
 
 LONG
 WINAPI
+GetStagedPackagePathByFullName(
+    _In_ PCWSTR packageFullName,
+    _Inout_ UINT32 *pathLength,
+    _Out_writes_opt_(*pathLength) PWSTR path)
+{
+    if (!packageFullName || !pathLength || (*pathLength != 0 && !path))
+        return ERROR_INVALID_PARAMETER;
+
+    return ERROR_NOT_FOUND;
+}
+
+LONG
+WINAPI
 GetPackageApplicationIds(
     _In_ PACKAGE_INFO_REFERENCE packageInfoReference,
     _Inout_ UINT32 *bufferLength,
