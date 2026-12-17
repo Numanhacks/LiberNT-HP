@@ -166,6 +166,55 @@ CmdSetLog(int argc, wchar_t **argv)
     return 0;
 }
 
+static int
+CmdQueryEvents(int argc, wchar_t **argv)
+{
+    EVT_HANDLE Query;
+    DWORD Flags = EvtQueryChannelPath | EvtQueryForwardDirection;
+    DWORD MaxCount = 0;
+    DWORD Printed = 0;
+    int i;
+
+    if (argc < 3)
+        return ERROR_INVALID_PARAMETER;
+
+    for (i = 3; i < argc; i++)
+    {
+        if (_wcsnicmp(argv[i], L"/c:", 3) == 0 || _wcsnicmp(argv[i], L"/count:", 7) == 0)
+        {
+            MaxCount = (DWORD)_wtoi(wcschr(argv[i], L':') + 1);
+        }
+        else if (_wcsnicmp(argv[i], L"/rd:", 4) == 0 || _wcsnicmp(argv[i], L"/reversedirection:", 18) == 0)
+        {
+            LPCWSTR Val = wcschr(argv[i], L':') + 1;
+            if (_wcsicmp(Val, L"true") == 0 || wcscmp(Val, L"1") == 0)
+                Flags = EvtQueryChannelPath | EvtQueryReverseDirection;
+        }
+    }
+
+    Query = EvtQuery(NULL, argv[2], NULL, Flags);
+    if (!Query)
+        return (int)GetLastError();
+
+    while (MaxCount == 0 || Printed < MaxCount)
+    {
+        EVT_HANDLE Event = NULL;
+        DWORD Returned = 0, Used = 0, PropCount = 0;
+        WCHAR Xml[4096];
+
+        if (!EvtNext(Query, 1, &Event, INFINITE, 0, &Returned) || Returned == 0)
+            break;
+
+        if (EvtRender(NULL, Event, EvtRenderEventXml, sizeof(Xml), Xml, &Used, &PropCount))
+            wprintf(L"%ls\n", Xml);
+        EvtClose(Event);
+        Printed++;
+    }
+
+    EvtClose(Query);
+    return 0;
+}
+
 int
 wmain(int argc, wchar_t **argv)
 {
@@ -187,6 +236,8 @@ wmain(int argc, wchar_t **argv)
         return CmdSetLog(argc, argv);
     if (_wcsicmp(Cmd, L"cl") == 0 || _wcsicmp(Cmd, L"clear-log") == 0)
         return (argc >= 3 && EvtClearLog(NULL, argv[2], NULL, 0)) ? 0 : (int)GetLastError();
+    if (_wcsicmp(Cmd, L"qe") == 0 || _wcsicmp(Cmd, L"query-events") == 0)
+        return CmdQueryEvents(argc, argv);
     if (_wcsicmp(Cmd, L"gl") == 0 || _wcsicmp(Cmd, L"get-log") == 0)
     {
         EVT_HANDLE Config;

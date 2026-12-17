@@ -1,6 +1,7 @@
 /*
  * Copyright 2012 Austin English
  * Copyright 2012 André Hentschel
+ * Copyright 2026 Numan Bashir <kemnem56@gmail.com>
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -18,7 +19,10 @@
  */
 
 #include <stdarg.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
 
 #include "windef.h"
 #include "winbase.h"
@@ -28,9 +32,10 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(wevtapi);
 
-static const WCHAR log_pathW[] = L"C:\\windows\\temp\\evt.log";
+static const WCHAR log_pathW[] = L"C:\\Windows\\System32\\config\\SysEvent.Evt";
 static const WCHAR winevt_channels_keyW[] = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WINEVT\\Channels";
 static const WCHAR winevt_publishers_keyW[] = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WINEVT\\Publishers";
+static const WCHAR eventlog_service_keyW[] = L"SYSTEM\\CurrentControlSet\\Services\\EventLog";
 
 enum evt_handle_type
 {
@@ -38,6 +43,10 @@ enum evt_handle_type
     EVT_HANDLE_CHANNEL_ENUM,
     EVT_HANDLE_PUBLISHER_ENUM,
     EVT_HANDLE_PUBLISHER_META,
+    EVT_HANDLE_LOG,
+    EVT_HANDLE_QUERY,
+    EVT_HANDLE_EVENT,
+    EVT_HANDLE_RENDER_CONTEXT,
 };
 
 struct evt_object
@@ -45,10 +54,19 @@ struct evt_object
     DWORD magic;
     enum evt_handle_type type;
     HKEY reg_key;
+    HANDLE event_log;
     DWORD enum_index;
     WCHAR name[260];
     BOOL enabled;
     BOOL enabled_dirty;
+    BOOL reverse;
+    DWORD render_flags;
+    BYTE *read_buf;
+    DWORD read_buf_size;
+    DWORD read_pos;
+    DWORD read_valid;
+    EVENTLOGRECORD *record;
+    DWORD record_size;
 };
 
 #define EVT_OBJECT_MAGIC 0x4556544F
@@ -76,6 +94,121 @@ static struct evt_object *evt_from_handle(EVT_HANDLE handle, enum evt_handle_typ
     return obj;
 }
 
+/* Ensure the classic EventLog service channels (Application, Security, System,
+ * and any other EventLog subkeys) are registered under WINEVT\Channels so
+ * EvtOpenChannelEnum, wevtutil el, and Get-WinEvent -ListLog * discover them. */
+static void evt_ensure_classic_channels(void)
+{
+    static const WCHAR *const defaults[] = { L"Application", L"Security", L"System" };
+    HKEY svc_key = NULL;
+    HKEY ch_root = NULL;
+    DWORD i;
+
+    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, winevt_channels_keyW, 0, NULL, REG_OPTION_NON_VOLATILE,
+                        KEY_READ | KEY_WRITE, NULL, &ch_root, NULL) != ERROR_SUCCESS)
+        return;
+
+    for (i = 0; i < ARRAY_SIZE(defaults); ++i)
+    {
+        HKEY sub = NULL;
+        DWORD disp = 0;
+        if (RegCreateKeyExW(ch_root, defaults[i], 0, NULL, REG_OPTION_NON_VOLATILE,
+                            KEY_WRITE, NULL, &sub, &disp) == ERROR_SUCCESS)
+        {
+            if (disp == REG_CREATED_NEW_KEY)
+            {
+                DWORD enabled = 1;
+                DWORD type = 0;
+                DWORD isolation = (_wcsicmp(defaults[i], L"Application") == 0) ? 0 : 1;
+                RegSetValueExW(sub, L"Enabled", 0, REG_DWORD, (const BYTE *)&enabled, sizeof(enabled));
+                RegSetValueExW(sub, L"Type", 0, REG_DWORD, (const BYTE *)&type, sizeof(type));
+                RegSetValueExW(sub, L"Isolation", 0, REG_DWORD, (const BYTE *)&isolation, sizeof(isolation));
+            }
+            RegCloseKey(sub);
+        }
+    }
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, eventlog_service_keyW, 0, KEY_ENUMERATE_SUB_KEYS, &svc_key) == ERROR_SUCCESS)
+    {
+        WCHAR name[260];
+        DWORD len;
+        for (i = 0; ; ++i)
+        {
+            HKEY sub = NULL;
+            DWORD disp = 0;
+            len = ARRAY_SIZE(name);
+            if (RegEnumKeyExW(svc_key, i, name, &len, NULL, NULL, NULL, NULL) != ERROR_SUCCESS)
+                break;
+            if (_wcsicmp(name, L"Parameters") == 0)
+                continue;
+            if (RegCreateKeyExW(ch_root, name, 0, NULL, REG_OPTION_NON_VOLATILE,
+                                KEY_WRITE, NULL, &sub, &disp) == ERROR_SUCCESS)
+            {
+                if (disp == REG_CREATED_NEW_KEY)
+                {
+                    DWORD enabled = 1;
+                    RegSetValueExW(sub, L"Enabled", 0, REG_DWORD, (const BYTE *)&enabled, sizeof(enabled));
+                }
+                RegCloseKey(sub);
+            }
+        }
+        RegCloseKey(svc_key);
+    }
+
+    RegCloseKey(ch_root);
+}
+
+static BOOL evt_resolve_classic_log_file(const WCHAR *channel, WCHAR *out, DWORD out_chars)
+{
+    WCHAR key_path[512];
+    HKEY key = NULL;
+    WCHAR raw[MAX_PATH * 2];
+    DWORD size = sizeof(raw), type = 0;
+
+    if (!channel || !channel[0] || wcslen(eventlog_service_keyW) + 1 + wcslen(channel) >= ARRAY_SIZE(key_path))
+        return FALSE;
+
+    wcscpy(key_path, eventlog_service_keyW);
+    wcscat(key_path, L"\\");
+    wcscat(key_path, channel);
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, key_path, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS)
+        return FALSE;
+
+    if (RegQueryValueExW(key, L"File", NULL, &type, (BYTE *)raw, &size) == ERROR_SUCCESS &&
+        (type == REG_SZ || type == REG_EXPAND_SZ))
+    {
+        raw[ARRAY_SIZE(raw) - 1] = 0;
+        RegCloseKey(key);
+        if (ExpandEnvironmentStringsW(raw, out, out_chars) == 0)
+            lstrcpynW(out, raw, out_chars);
+        return TRUE;
+    }
+
+    RegCloseKey(key);
+    return FALSE;
+}
+
+static ULONGLONG evt_unix_to_filetime(DWORD seconds)
+{
+    return ((ULONGLONG)seconds + 11644473600ULL) * 10000000ULL;
+}
+
+static BYTE evt_level_from_type(WORD event_type)
+{
+    switch (event_type)
+    {
+    case EVENTLOG_ERROR_TYPE:
+        return 2; /* Error */
+    case EVENTLOG_WARNING_TYPE:
+        return 3; /* Warning */
+    case EVENTLOG_INFORMATION_TYPE:
+    case EVENTLOG_AUDIT_SUCCESS:
+    case EVENTLOG_AUDIT_FAILURE:
+    default:
+        return 4; /* Information */
+    }
+}
+
 EVT_HANDLE WINAPI EvtOpenSession(EVT_LOGIN_CLASS login_class, void *login, DWORD timeout, DWORD flags)
 {
     FIXME("(%u %p %lu %lu) stub\n", login_class, login, timeout, flags);
@@ -84,14 +217,124 @@ EVT_HANDLE WINAPI EvtOpenSession(EVT_LOGIN_CLASS login_class, void *login, DWORD
 
 EVT_HANDLE WINAPI EvtOpenLog(EVT_HANDLE session, const WCHAR *path, DWORD flags)
 {
-    FIXME("(%p %s %lu) stub\n", session, debugstr_w(path), flags);
-    return NULL;
+    struct evt_object *obj;
+    HANDLE hlog;
+
+    UNREFERENCED_PARAMETER(session);
+
+    if (!path || !path[0])
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return NULL;
+    }
+
+    if (flags & EvtOpenFilePath)
+        hlog = OpenBackupEventLogW(NULL, path);
+    else
+        hlog = OpenEventLogW(NULL, path);
+
+    if (!hlog)
+    {
+        SetLastError(ERROR_EVT_CHANNEL_NOT_FOUND);
+        return NULL;
+    }
+
+    obj = evt_alloc(EVT_HANDLE_LOG);
+    if (!obj)
+    {
+        CloseEventLog(hlog);
+        return NULL;
+    }
+    obj->event_log = hlog;
+    lstrcpynW(obj->name, path, ARRAY_SIZE(obj->name));
+    return (EVT_HANDLE)obj;
+}
+
+BOOL WINAPI EvtGetLogInfo(EVT_HANDLE log, EVT_LOG_PROPERTY_ID property_id, DWORD buffer_size,
+                          PEVT_VARIANT buffer, DWORD *buffer_used)
+{
+    struct evt_object *obj = evt_from_handle(log, EVT_HANDLE_LOG);
+    DWORD count = 0, oldest = 0;
+    WCHAR file_path[MAX_PATH * 2];
+    WIN32_FILE_ATTRIBUTE_DATA fad;
+
+    if (!obj || !buffer_used)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+
+    *buffer_used = sizeof(EVT_VARIANT);
+    if (buffer_size < sizeof(EVT_VARIANT) || !buffer)
+    {
+        SetLastError(ERROR_INSUFFICIENT_BUFFER);
+        return FALSE;
+    }
+    memset(buffer, 0, sizeof(*buffer));
+
+    switch (property_id)
+    {
+    case EvtLogNumberOfLogRecords:
+        GetNumberOfEventLogRecords(obj->event_log, &count);
+        buffer->Type = EvtVarTypeUInt64;
+        buffer->UInt64Val = count;
+        return TRUE;
+
+    case EvtLogOldestRecordNumber:
+        GetOldestEventLogRecord(obj->event_log, &oldest);
+        buffer->Type = EvtVarTypeUInt64;
+        buffer->UInt64Val = oldest;
+        return TRUE;
+
+    case EvtLogFileSize:
+        buffer->Type = EvtVarTypeUInt64;
+        if (evt_resolve_classic_log_file(obj->name, file_path, ARRAY_SIZE(file_path)) &&
+            GetFileAttributesExW(file_path, GetFileExInfoStandard, &fad))
+        {
+            buffer->UInt64Val = ((ULONGLONG)fad.nFileSizeHigh << 32) | fad.nFileSizeLow;
+        }
+        return TRUE;
+
+    case EvtLogCreationTime:
+    case EvtLogLastAccessTime:
+    case EvtLogLastWriteTime:
+        buffer->Type = EvtVarTypeFileTime;
+        if (evt_resolve_classic_log_file(obj->name, file_path, ARRAY_SIZE(file_path)) &&
+            GetFileAttributesExW(file_path, GetFileExInfoStandard, &fad))
+        {
+            const FILETIME *ft = (property_id == EvtLogCreationTime) ? &fad.ftCreationTime :
+                                 (property_id == EvtLogLastAccessTime) ? &fad.ftLastAccessTime :
+                                 &fad.ftLastWriteTime;
+            buffer->FileTimeVal = ((ULONGLONG)ft->dwHighDateTime << 32) | ft->dwLowDateTime;
+        }
+        return TRUE;
+
+    case EvtLogAttributes:
+        buffer->Type = EvtVarTypeUInt32;
+        if (evt_resolve_classic_log_file(obj->name, file_path, ARRAY_SIZE(file_path)) &&
+            GetFileAttributesExW(file_path, GetFileExInfoStandard, &fad))
+        {
+            buffer->UInt32Val = fad.dwFileAttributes;
+        }
+        return TRUE;
+
+    case EvtLogFull:
+        buffer->Type = EvtVarTypeBoolean;
+        buffer->BooleanVal = FALSE;
+        return TRUE;
+
+    default:
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
 }
 
 BOOL WINAPI EvtClearLog(EVT_HANDLE session, LPCWSTR channel_path, LPCWSTR target_file, DWORD flags)
 {
+    HANDLE hlog;
+    BOOL ok;
+
     UNREFERENCED_PARAMETER(session);
-    UNREFERENCED_PARAMETER(target_file);
     UNREFERENCED_PARAMETER(flags);
 
     if (!channel_path || !channel_path[0])
@@ -99,7 +342,12 @@ BOOL WINAPI EvtClearLog(EVT_HANDLE session, LPCWSTR channel_path, LPCWSTR target
         SetLastError(ERROR_INVALID_PARAMETER);
         return FALSE;
     }
-    return TRUE;
+    hlog = OpenEventLogW(NULL, channel_path);
+    if (!hlog)
+        return TRUE;
+    ok = ClearEventLogW(hlog, target_file);
+    CloseEventLog(hlog);
+    return ok;
 }
 
 BOOL WINAPI EvtGetChannelConfigProperty(EVT_HANDLE ChannelConfig,
@@ -110,6 +358,9 @@ BOOL WINAPI EvtGetChannelConfigProperty(EVT_HANDLE ChannelConfig,
                                         DWORD *PropertyValueBufferUsed)
 {
     struct evt_object *obj = evt_from_handle(ChannelConfig, EVT_HANDLE_CHANNEL_CONFIG);
+    WCHAR resolved_path[MAX_PATH * 2];
+    const WCHAR *path_ptr;
+    DWORD needed;
 
     UNREFERENCED_PARAMETER(Flags);
 
@@ -133,26 +384,110 @@ BOOL WINAPI EvtGetChannelConfigProperty(EVT_HANDLE ChannelConfig,
         PropertyValueBuffer->BooleanVal = obj ? obj->enabled : TRUE;
         return TRUE;
 
-    case EvtChannelLoggingConfigLogFilePath:
-        *PropertyValueBufferUsed = sizeof(log_pathW) + sizeof(EVT_VARIANT);
-
-        if (PropertyValueBufferSize < sizeof(log_pathW) + sizeof(EVT_VARIANT) || !PropertyValueBuffer)
+    case EvtChannelConfigClassicEventlog:
+        *PropertyValueBufferUsed = sizeof(EVT_VARIANT);
+        if (PropertyValueBufferSize < sizeof(EVT_VARIANT) || !PropertyValueBuffer)
         {
             SetLastError(ERROR_INSUFFICIENT_BUFFER);
             return FALSE;
         }
+        memset(PropertyValueBuffer, 0, sizeof(*PropertyValueBuffer));
+        PropertyValueBuffer->Type = EvtVarTypeBoolean;
+        PropertyValueBuffer->BooleanVal = (obj && evt_resolve_classic_log_file(obj->name, resolved_path, ARRAY_SIZE(resolved_path))) ? TRUE : FALSE;
+        return TRUE;
 
+    case EvtChannelConfigType:
+        *PropertyValueBufferUsed = sizeof(EVT_VARIANT);
+        if (PropertyValueBufferSize < sizeof(EVT_VARIANT) || !PropertyValueBuffer)
+        {
+            SetLastError(ERROR_INSUFFICIENT_BUFFER);
+            return FALSE;
+        }
+        memset(PropertyValueBuffer, 0, sizeof(*PropertyValueBuffer));
+        PropertyValueBuffer->Type = EvtVarTypeUInt32;
+        PropertyValueBuffer->UInt32Val = 0; /* Admin */
+        return TRUE;
+
+    case EvtChannelConfigIsolation:
+        *PropertyValueBufferUsed = sizeof(EVT_VARIANT);
+        if (PropertyValueBufferSize < sizeof(EVT_VARIANT) || !PropertyValueBuffer)
+        {
+            SetLastError(ERROR_INSUFFICIENT_BUFFER);
+            return FALSE;
+        }
+        memset(PropertyValueBuffer, 0, sizeof(*PropertyValueBuffer));
+        PropertyValueBuffer->Type = EvtVarTypeUInt32;
+        PropertyValueBuffer->UInt32Val = (obj && _wcsicmp(obj->name, L"Application") == 0)
+                                             ? EvtChannelIsolationTypeApplication
+                                             : EvtChannelIsolationTypeSystem;
+        return TRUE;
+
+    case EvtChannelLoggingConfigRetention:
+    case EvtChannelLoggingConfigAutoBackup:
+        *PropertyValueBufferUsed = sizeof(EVT_VARIANT);
+        if (PropertyValueBufferSize < sizeof(EVT_VARIANT) || !PropertyValueBuffer)
+        {
+            SetLastError(ERROR_INSUFFICIENT_BUFFER);
+            return FALSE;
+        }
+        memset(PropertyValueBuffer, 0, sizeof(*PropertyValueBuffer));
+        PropertyValueBuffer->Type = EvtVarTypeBoolean;
+        PropertyValueBuffer->BooleanVal = FALSE;
+        return TRUE;
+
+    case EvtChannelLoggingConfigMaxSize:
+        *PropertyValueBufferUsed = sizeof(EVT_VARIANT);
+        if (PropertyValueBufferSize < sizeof(EVT_VARIANT) || !PropertyValueBuffer)
+        {
+            SetLastError(ERROR_INSUFFICIENT_BUFFER);
+            return FALSE;
+        }
+        memset(PropertyValueBuffer, 0, sizeof(*PropertyValueBuffer));
+        PropertyValueBuffer->Type = EvtVarTypeUInt64;
+        PropertyValueBuffer->UInt64Val = 20 * 1024 * 1024;
+        return TRUE;
+
+    case EvtChannelLoggingConfigLogFilePath:
+        if (obj && evt_resolve_classic_log_file(obj->name, resolved_path, ARRAY_SIZE(resolved_path)))
+            path_ptr = resolved_path;
+        else
+            path_ptr = log_pathW;
+        needed = (DWORD)(sizeof(EVT_VARIANT) + (wcslen(path_ptr) + 1) * sizeof(WCHAR));
+        *PropertyValueBufferUsed = needed;
+        if (PropertyValueBufferSize < needed || !PropertyValueBuffer)
+        {
+            SetLastError(ERROR_INSUFFICIENT_BUFFER);
+            return FALSE;
+        }
+        memset(PropertyValueBuffer, 0, sizeof(*PropertyValueBuffer));
         PropertyValueBuffer->StringVal = (LPWSTR)(PropertyValueBuffer + 1);
-        wcscpy((LPWSTR)PropertyValueBuffer->StringVal, log_pathW);
+        wcscpy((LPWSTR)PropertyValueBuffer->StringVal, path_ptr);
         PropertyValueBuffer->Type = EvtVarTypeString;
         return TRUE;
 
-    default:
-        SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
-        break;
-    }
+    case EvtChannelConfigOwningPublisher:
+    case EvtChannelConfigAccess:
+        *PropertyValueBufferUsed = sizeof(EVT_VARIANT);
+        if (PropertyValueBufferSize < sizeof(EVT_VARIANT) || !PropertyValueBuffer)
+        {
+            SetLastError(ERROR_INSUFFICIENT_BUFFER);
+            return FALSE;
+        }
+        memset(PropertyValueBuffer, 0, sizeof(*PropertyValueBuffer));
+        PropertyValueBuffer->Type = EvtVarTypeNull;
+        return TRUE;
 
-    return FALSE;
+    default:
+        *PropertyValueBufferUsed = sizeof(EVT_VARIANT);
+        if (PropertyValueBufferSize < sizeof(EVT_VARIANT) || !PropertyValueBuffer)
+        {
+            SetLastError(ERROR_INSUFFICIENT_BUFFER);
+            return FALSE;
+        }
+        memset(PropertyValueBuffer, 0, sizeof(*PropertyValueBuffer));
+        PropertyValueBuffer->Type = EvtVarTypeNull;
+        return TRUE;
+    }
 }
 
 BOOL WINAPI EvtSetChannelConfigProperty(EVT_HANDLE ChannelConfig,
@@ -188,6 +523,8 @@ EVT_HANDLE WINAPI EvtOpenChannelEnum(EVT_HANDLE session, DWORD flags)
 
     UNREFERENCED_PARAMETER(session);
     UNREFERENCED_PARAMETER(flags);
+
+    evt_ensure_classic_channels();
 
     if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, winevt_channels_keyW, 0, NULL, REG_OPTION_NON_VOLATILE,
                         KEY_ENUMERATE_SUB_KEYS, NULL, &key, NULL) != ERROR_SUCCESS)
@@ -324,6 +661,8 @@ EVT_HANDLE WINAPI EvtOpenChannelConfig(EVT_HANDLE Session, LPCWSTR ChannelPath, 
         return NULL;
     }
 
+    evt_ensure_classic_channels();
+
     obj = evt_alloc(EVT_HANDLE_CHANNEL_CONFIG);
     if (!obj)
         return NULL;
@@ -335,7 +674,8 @@ EVT_HANDLE WINAPI EvtOpenChannelConfig(EVT_HANDLE Session, LPCWSTR ChannelPath, 
         wcscpy(path, winevt_channels_keyW);
         wcscat(path, L"\\");
         wcscat(path, ChannelPath);
-        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, path, 0, KEY_READ | KEY_WRITE, &key) == ERROR_SUCCESS)
+        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, path, 0, KEY_READ | KEY_WRITE, &key) == ERROR_SUCCESS ||
+            RegOpenKeyExW(HKEY_LOCAL_MACHINE, path, 0, KEY_READ, &key) == ERROR_SUCCESS)
         {
             if (RegQueryValueExW(key, L"Enabled", NULL, &type, (BYTE *)&enabled, &size) == ERROR_SUCCESS &&
                 type == REG_DWORD)
@@ -350,8 +690,48 @@ EVT_HANDLE WINAPI EvtOpenChannelConfig(EVT_HANDLE Session, LPCWSTR ChannelPath, 
 
 EVT_HANDLE WINAPI EvtQuery(EVT_HANDLE session, const WCHAR *path, const WCHAR *query, DWORD flags)
 {
-    FIXME("(%p %s %s %lu) stub\n", session, debugstr_w(path), debugstr_w(query), flags);
-    return NULL;
+    struct evt_object *obj;
+    HANDLE hlog;
+
+    UNREFERENCED_PARAMETER(session);
+    UNREFERENCED_PARAMETER(query);
+
+    if (!path || !path[0])
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return NULL;
+    }
+
+    if (flags & EvtQueryFilePath)
+        hlog = OpenBackupEventLogW(NULL, path);
+    else
+        hlog = OpenEventLogW(NULL, path);
+
+    if (!hlog)
+    {
+        SetLastError(ERROR_EVT_CHANNEL_NOT_FOUND);
+        return NULL;
+    }
+
+    obj = evt_alloc(EVT_HANDLE_QUERY);
+    if (!obj)
+    {
+        CloseEventLog(hlog);
+        return NULL;
+    }
+    obj->event_log = hlog;
+    obj->reverse = (flags & EvtQueryReverseDirection) != 0;
+    lstrcpynW(obj->name, path, ARRAY_SIZE(obj->name));
+    obj->read_buf_size = 64 * 1024;
+    obj->read_buf = malloc(obj->read_buf_size);
+    if (!obj->read_buf)
+    {
+        CloseEventLog(hlog);
+        free(obj);
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return NULL;
+    }
+    return (EVT_HANDLE)obj;
 }
 
 BOOL WINAPI EvtSaveChannelConfig(EVT_HANDLE channel, DWORD flags)
@@ -524,6 +904,10 @@ BOOL WINAPI EvtClose(EVT_HANDLE handle)
         return TRUE;
     if (obj->reg_key)
         RegCloseKey(obj->reg_key);
+    if (obj->event_log)
+        CloseEventLog(obj->event_log);
+    free(obj->read_buf);
+    free(obj->record);
     obj->magic = 0;
     free(obj);
     return TRUE;
@@ -531,9 +915,99 @@ BOOL WINAPI EvtClose(EVT_HANDLE handle)
 
 BOOL WINAPI EvtNext(EVT_HANDLE result_set, DWORD size, EVT_HANDLE *array, DWORD timeout, DWORD flags, DWORD *ret_count)
 {
-    FIXME("(%p %lu %p %lu %#lx %p) stub!\n", result_set, size, array, timeout, flags, ret_count);
-    SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
-    return FALSE;
+    struct evt_object *q = evt_from_handle(result_set, EVT_HANDLE_QUERY);
+    DWORD count = 0;
+
+    UNREFERENCED_PARAMETER(timeout);
+    UNREFERENCED_PARAMETER(flags);
+
+    if (!q || !array || !ret_count || size == 0)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+
+    *ret_count = 0;
+    while (count < size)
+    {
+        EVENTLOGRECORD *rec;
+        struct evt_object *ev;
+
+        if (q->read_pos >= q->read_valid)
+        {
+            DWORD bytes_read = 0, min_needed = 0;
+            DWORD read_flags = EVENTLOG_SEQUENTIAL_READ |
+                               (q->reverse ? EVENTLOG_BACKWARDS_READ : EVENTLOG_FORWARDS_READ);
+
+            if (!ReadEventLogW(q->event_log, read_flags, 0, q->read_buf, q->read_buf_size, &bytes_read, &min_needed))
+            {
+                DWORD err = GetLastError();
+                if (err == ERROR_INSUFFICIENT_BUFFER && min_needed > q->read_buf_size)
+                {
+                    BYTE *grown = realloc(q->read_buf, min_needed);
+                    if (!grown)
+                    {
+                        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+                        break;
+                    }
+                    q->read_buf = grown;
+                    q->read_buf_size = min_needed;
+                    if (!ReadEventLogW(q->event_log, read_flags, 0, q->read_buf, q->read_buf_size, &bytes_read, &min_needed))
+                    {
+                        err = GetLastError();
+                        if (err == ERROR_HANDLE_EOF)
+                            SetLastError(ERROR_NO_MORE_ITEMS);
+                        break;
+                    }
+                }
+                else
+                {
+                    if (err == ERROR_HANDLE_EOF)
+                        SetLastError(ERROR_NO_MORE_ITEMS);
+                    break;
+                }
+            }
+            if (bytes_read < sizeof(EVENTLOGRECORD))
+            {
+                SetLastError(ERROR_NO_MORE_ITEMS);
+                break;
+            }
+            q->read_pos = 0;
+            q->read_valid = bytes_read;
+        }
+
+        rec = (EVENTLOGRECORD *)(q->read_buf + q->read_pos);
+        if (rec->Length < sizeof(EVENTLOGRECORD) || q->read_pos + rec->Length > q->read_valid)
+        {
+            q->read_pos = q->read_valid;
+            continue;
+        }
+
+        ev = evt_alloc(EVT_HANDLE_EVENT);
+        if (!ev)
+            break;
+        ev->record = malloc(rec->Length);
+        if (!ev->record)
+        {
+            free(ev);
+            SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+            break;
+        }
+        memcpy(ev->record, rec, rec->Length);
+        ev->record_size = rec->Length;
+        lstrcpynW(ev->name, q->name, ARRAY_SIZE(ev->name));
+        array[count++] = (EVT_HANDLE)ev;
+        q->read_pos += rec->Length;
+    }
+
+    *ret_count = count;
+    if (count == 0)
+    {
+        if (GetLastError() == ERROR_SUCCESS)
+            SetLastError(ERROR_NO_MORE_ITEMS);
+        return FALSE;
+    }
+    return TRUE;
 }
 
 BOOL WINAPI EvtExportLog(EVT_HANDLE session, const WCHAR *path, const WCHAR *query, const WCHAR *file, DWORD flags)
@@ -552,15 +1026,172 @@ EVT_HANDLE WINAPI EvtCreateBookmark(const WCHAR *bookmark_xml)
 
 EVT_HANDLE WINAPI EvtCreateRenderContext(DWORD pathcount, const WCHAR **paths, DWORD flags)
 {
-    FIXME("(%lu %p %#lx) stub!\n", pathcount, paths, flags);
-    SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
-    return NULL;
+    struct evt_object *obj;
+
+    UNREFERENCED_PARAMETER(pathcount);
+    UNREFERENCED_PARAMETER(paths);
+
+    obj = evt_alloc(EVT_HANDLE_RENDER_CONTEXT);
+    if (!obj)
+        return NULL;
+    obj->render_flags = flags;
+    return (EVT_HANDLE)obj;
+}
+
+static void evt_record_strings(const EVENTLOGRECORD *rec, DWORD rec_size,
+                               const WCHAR **provider, const WCHAR **computer)
+{
+    const WCHAR *base = (const WCHAR *)(rec + 1);
+    const WCHAR *end = (const WCHAR *)((const BYTE *)rec + rec_size);
+    const WCHAR *p = base;
+
+    *provider = L"";
+    *computer = L"";
+    if (p < end)
+    {
+        *provider = p;
+        while (p < end && *p)
+            ++p;
+        if (p < end)
+            ++p;
+        if (p < end)
+            *computer = p;
+    }
 }
 
 BOOL WINAPI EvtRender(EVT_HANDLE context, EVT_HANDLE fragment, DWORD flags, DWORD buffer_size, void *buffer,
                       DWORD *buffer_used, DWORD *property_count)
 {
-    FIXME("(%p %p %#lx %lu %p %p %p) stub!\n", context, fragment, flags, buffer_size, buffer, buffer_used, property_count);
-    SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
+    struct evt_object *ev = evt_from_handle(fragment, EVT_HANDLE_EVENT);
+    const WCHAR *provider, *computer;
+
+    if (!ev || !ev->record || !buffer_used)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+
+    evt_record_strings(ev->record, ev->record_size, &provider, &computer);
+
+    if (flags == EvtRenderEventXml)
+    {
+        ULONGLONG ft_val = evt_unix_to_filetime(ev->record->TimeGenerated);
+        FILETIME ft;
+        SYSTEMTIME st;
+        WCHAR xml[4096];
+        int chars;
+        DWORD bytes;
+
+        ft.dwLowDateTime = (DWORD)(ft_val & 0xFFFFFFFFULL);
+        ft.dwHighDateTime = (DWORD)(ft_val >> 32);
+        FileTimeToSystemTime(&ft, &st);
+
+        chars = _snwprintf(
+            xml, ARRAY_SIZE(xml),
+            L"<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'>"
+            L"<System>"
+            L"<Provider Name='%ls'/>"
+            L"<EventID Qualifiers='%u'>%u</EventID>"
+            L"<Level>%u</Level>"
+            L"<Task>%u</Task>"
+            L"<TimeCreated SystemTime='%04u-%02u-%02uT%02u:%02u:%02u.0000000Z'/>"
+            L"<EventRecordID>%lu</EventRecordID>"
+            L"<Channel>%ls</Channel>"
+            L"<Computer>%ls</Computer>"
+            L"</System>"
+            L"</Event>",
+            provider,
+            (unsigned)(ev->record->EventID >> 16),
+            (unsigned)(ev->record->EventID & 0xFFFF),
+            (unsigned)evt_level_from_type(ev->record->EventType),
+            (unsigned)ev->record->EventCategory,
+            st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond,
+            (unsigned long)ev->record->RecordNumber,
+            ev->name,
+            computer);
+        if (chars < 0 || chars >= (int)ARRAY_SIZE(xml))
+            chars = (int)ARRAY_SIZE(xml) - 1;
+        xml[chars] = 0;
+
+        bytes = (DWORD)((chars + 1) * sizeof(WCHAR));
+        *buffer_used = bytes;
+        if (property_count)
+            *property_count = 1;
+        if (buffer_size < bytes || !buffer)
+        {
+            SetLastError(ERROR_INSUFFICIENT_BUFFER);
+            return FALSE;
+        }
+        memcpy(buffer, xml, bytes);
+        return TRUE;
+    }
+
+    if (flags == EvtRenderEventValues)
+    {
+        struct evt_object *ctx = evt_from_handle(context, EVT_HANDLE_RENDER_CONTEXT);
+        SIZE_T prov_bytes = (wcslen(provider) + 1) * sizeof(WCHAR);
+        SIZE_T chan_bytes = (wcslen(ev->name) + 1) * sizeof(WCHAR);
+        SIZE_T comp_bytes = (wcslen(computer) + 1) * sizeof(WCHAR);
+        DWORD needed = (DWORD)(EvtSystemPropertyIdEND * sizeof(EVT_VARIANT) + prov_bytes + chan_bytes + comp_bytes);
+        PEVT_VARIANT vars;
+        BYTE *str_dst;
+
+        if (ctx && ctx->render_flags != EvtRenderContextSystem)
+        {
+            *buffer_used = 0;
+            if (property_count)
+                *property_count = 0;
+            return TRUE;
+        }
+
+        *buffer_used = needed;
+        if (property_count)
+            *property_count = EvtSystemPropertyIdEND;
+        if (buffer_size < needed || !buffer)
+        {
+            SetLastError(ERROR_INSUFFICIENT_BUFFER);
+            return FALSE;
+        }
+
+        vars = (PEVT_VARIANT)buffer;
+        memset(vars, 0, EvtSystemPropertyIdEND * sizeof(EVT_VARIANT));
+        str_dst = (BYTE *)(vars + EvtSystemPropertyIdEND);
+
+        memcpy(str_dst, provider, prov_bytes);
+        vars[EvtSystemProviderName].Type = EvtVarTypeString;
+        vars[EvtSystemProviderName].StringVal = (LPCWSTR)str_dst;
+        str_dst += prov_bytes;
+
+        vars[EvtSystemEventID].Type = EvtVarTypeUInt16;
+        vars[EvtSystemEventID].UInt16Val = (UINT16)(ev->record->EventID & 0xFFFF);
+
+        vars[EvtSystemQualifiers].Type = EvtVarTypeUInt16;
+        vars[EvtSystemQualifiers].UInt16Val = (UINT16)(ev->record->EventID >> 16);
+
+        vars[EvtSystemLevel].Type = EvtVarTypeByte;
+        vars[EvtSystemLevel].ByteVal = evt_level_from_type(ev->record->EventType);
+
+        vars[EvtSystemTask].Type = EvtVarTypeUInt16;
+        vars[EvtSystemTask].UInt16Val = ev->record->EventCategory;
+
+        vars[EvtSystemTimeCreated].Type = EvtVarTypeFileTime;
+        vars[EvtSystemTimeCreated].FileTimeVal = evt_unix_to_filetime(ev->record->TimeGenerated);
+
+        vars[EvtSystemEventRecordId].Type = EvtVarTypeUInt64;
+        vars[EvtSystemEventRecordId].UInt64Val = ev->record->RecordNumber;
+
+        memcpy(str_dst, ev->name, chan_bytes);
+        vars[EvtSystemChannel].Type = EvtVarTypeString;
+        vars[EvtSystemChannel].StringVal = (LPCWSTR)str_dst;
+        str_dst += chan_bytes;
+
+        memcpy(str_dst, computer, comp_bytes);
+        vars[EvtSystemComputer].Type = EvtVarTypeString;
+        vars[EvtSystemComputer].StringVal = (LPCWSTR)str_dst;
+
+        return TRUE;
+    }
+
+    SetLastError(ERROR_INVALID_PARAMETER);
     return FALSE;
 }
