@@ -4870,7 +4870,7 @@ DwmD3dShadow(const RECT *Bounds, LONGLONG X, LONGLONG Y, LONG Width, LONG Height
 {
     if (!State.Active || Bounds == NULL || Width <= 0 || Height <= 0 || WideSigma <= 0.0f || TightSigma <= 0.0f)
         return FALSE;
-    if (WindowAlpha == 0 || !DrawIntersects(*Bounds))
+    if (WindowAlpha == 0 || State.Software || !DrawIntersects(*Bounds))
         return TRUE;
     Constants Data = {};
     SetRectangle(Data, Bounds->left, Bounds->top, Bounds->right, Bounds->bottom);
