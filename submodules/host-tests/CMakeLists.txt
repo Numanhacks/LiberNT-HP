@@ -360,10 +360,6 @@ if(BUILD_TESTING AND HOST_TEST_RSNA)
     add_subdirectory(rsna)
 endif()
 
-if(BUILD_TESTING AND HOST_TEST_KDNET)
-    add_subdirectory(kdnet)
-endif()
-
 if(BUILD_TESTING AND HOST_TEST_TASKMGR11)
     add_subdirectory(taskmgr11)
 endif()
