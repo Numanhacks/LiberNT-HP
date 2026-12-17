@@ -14,6 +14,10 @@ if((ENABLE_MESA_LLVMPIPE AND NOT MESA_LLVMPIPE_FROM_SOURCE) OR SOFTGPU_D3D_PAYLO
     include(mesa-llvmpipe-payload.cmake)
 endif()
 
+if(ARCH STREQUAL "amd64")
+    include(firefox-payload.cmake)
+endif()
+
 if(ENABLE_LXGPU)
     include(lxgpu.cmake)
 endif()

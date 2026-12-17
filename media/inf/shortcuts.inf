@@ -14,6 +14,7 @@ QuickLaunchShortcuts=26, Microsoft\Internet Explorer\Quick Launch
 
 [ProgramShortcuts]
 %SystemRoot%\explorer.exe, %EXPLORER_TITLE%, %EXPLORER_DESC%, 1, %HOMEDRIVE%%HOMEPATH%
+%ProgramFiles%\Mozilla Firefox\firefox.exe, %FIREFOX_TITLE%, %FIREFOX_DESC%, 0, %HOMEDRIVE%%HOMEPATH%
 %SystemRoot%\system32\terminal.exe, %LXTERM_TITLE%, %LXTERM_DESC%, 0, %HOMEDRIVE%%HOMEPATH%, -p Ubuntu, %SystemRoot%\system32\lxterm.exe
 %SystemRoot%\system32\lntget.exe, %LNTGET_TITLE%, %LNTGET_DESC%, 0, %SystemRoot%\system32, gui
 
@@ -55,6 +56,7 @@ QuickLaunchShortcuts=26, Microsoft\Internet Explorer\Quick Launch
 
 [QuickLaunchShortcuts]
 %SystemRoot%\explorer.exe, %EXPLORER_TITLE%, %EXPLORER_DESC%, 1, %HOMEDRIVE%%HOMEPATH%
+%ProgramFiles%\Mozilla Firefox\firefox.exe, %FIREFOX_TITLE%, %FIREFOX_DESC%, 0, %HOMEDRIVE%%HOMEPATH%
 %SystemRoot%\system32\terminal.exe, %TERMINAL_TITLE%, %TERMINAL_DESC%, 0, %HOMEDRIVE%%HOMEPATH%
 %SystemRoot%\system32\lntget.exe, %LNTGET_TITLE%, %LNTGET_DESC%, 0, %SystemRoot%\system32, gui
 
@@ -78,6 +80,8 @@ LXTERM_TITLE=Linux Terminal
 LXTERM_DESC=Open a Linux shell
 EXPLORER_TITLE=LiberNT Explorer
 EXPLORER_DESC=Launch Explorer
+FIREFOX_TITLE=Mozilla Firefox
+FIREFOX_DESC=Mozilla Firefox Web Browser
 SERVMAN_TITLE=Service Manager
 SERVMAN_DESC=Launch Service Manager
 DEVMGMT_TITLE=Device Manager
@@ -892,6 +896,8 @@ CMD_TITLE=Command Prompt
 CMD_DESC=Open command prompt
 EXPLORER_TITLE=LiberNT Explorer
 EXPLORER_DESC=Launch Explorer
+FIREFOX_TITLE=Mozilla Firefox
+FIREFOX_DESC=Mozilla Firefox Web Browser
 SERVMAN_TITLE=Service Manager
 SERVMAN_DESC=Launch Service Manager
 DEVMGMT_TITLE=Device Manager
