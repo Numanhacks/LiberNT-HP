@@ -1,6 +1,17 @@
 # AGENTS.md
 
-On the `hp-laptop` branch, read `HANDOFF.md` first: it has the current state, the build and update steps, and the work in progress.
+On the `hp-laptop` branch, read `HANDOFF.md` first: it has the current state, exact RosBE build commands, QEMU UEFI test recipe, HP release publishing steps, issue-tracker workflow, and gotchas.
+
+### `hp-laptop` quick checklist
+- **Always run `cmake` / `ninja` from `C:\Users\User\Documents\LiberNT`** (the no-spaces junction to `New folder (2)`), with `CCACHE_DISABLE=1` and `-j6`, **amd64 only** (`output-Clang-amd64-release`). Never create `i386` or `arm64` build folders.
+- **Pause `LiberNT AutoCommit`** before edits/git work (`schtasks /Change /TN "LiberNT AutoCommit" /DISABLE`) and re-enable it afterwards (`/ENABLE`). Never commit `submodules/reactos-sdk.cmake` or `scripts/__pycache__/`.
+- **Pull issues from both trackers** before planning work:
+  - GitHub: `gh issue list -R LiberNT/LiberNT --state open --limit 60` (and check open PRs / `origin/master`).
+  - LiberNT Tracker: `https://libernt.com/w/libernt/issues/` (via browser subagent; read comments too).
+- **Measure on Windows 11 first** (this host is Windows 11 — verify exports with `pefile` and behavior with `ctypes`/black-box tests before changing Win32 APIs).
+- **Verify in QEMU UEFI** (`qemu-11.1.0\qemu-system-x86_64.exe` with `pflash` OVMF + fresh copy of `edk2-i386-vars.fd`, `-serial file:...`, `-monitor tcp:127.0.0.1:4444` for `screendump`/`sendkey`) before publishing.
+- **Publish HP updates** with `cmake -DLIBERNT_BUILD_NUMBER=<utc-minutes-since-2026-01-01> output-Clang-amd64-release`, `ninja -C output-Clang-amd64-release -j6 liberntiso`, then `python scripts\hp-update.py --no-build --build <n> --notes "<summary>"` (full ISO whenever core DLLs or boot drivers change).
+- **Commits & PRs**: Author as `Numan Bashir <kemnem56@gmail.com>` with no AI attribution in commits; declare AI assistance in upstream `LiberNT/LiberNT` PR bodies. Keep user replies short with numbered steps.
 
 This file introduces LiberNT and sets the working rules and engineering criteria for everyone who changes it: human contributors, AI agents and other automated tools. Start with the introduction; the rules follow it.
 
