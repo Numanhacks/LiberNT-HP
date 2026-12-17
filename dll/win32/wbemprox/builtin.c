@@ -77,6 +77,42 @@ static const struct column col_baseboard[] =
     { L"Tag",          CIM_STRING|COL_FLAG_KEY },
     { L"Version",      CIM_STRING|COL_FLAG_DYNAMIC },
 };
+static const struct column col_battery[] =
+{
+    { L"Availability",                  CIM_UINT16 },
+    { L"BatteryRechargeTime",           CIM_UINT32 },
+    { L"BatteryStatus",                 CIM_UINT16 },
+    { L"Caption",                       CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Chemistry",                     CIM_UINT16 },
+    { L"ConfigManagerErrorCode",        CIM_UINT32 },
+    { L"ConfigManagerUserConfig",       CIM_BOOLEAN },
+    { L"CreationClassName",             CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Description",                   CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"DesignCapacity",                CIM_UINT32 },
+    { L"DesignVoltage",                 CIM_UINT64 },
+    { L"DeviceID",                      CIM_STRING|COL_FLAG_DYNAMIC|COL_FLAG_KEY },
+    { L"ErrorCleared",                  CIM_BOOLEAN },
+    { L"ErrorDescription",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"EstimatedChargeRemaining",      CIM_UINT16 },
+    { L"EstimatedRunTime",              CIM_UINT32 },
+    { L"ExpectedBatteryLife",           CIM_UINT32 },
+    { L"ExpectedLife",                  CIM_UINT32 },
+    { L"FullChargeCapacity",            CIM_UINT32 },
+    { L"InstallDate",                   CIM_DATETIME },
+    { L"LastErrorCode",                 CIM_UINT32 },
+    { L"MaxRechargeTime",               CIM_UINT32 },
+    { L"Name",                          CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"PNPDeviceID",                   CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"PowerManagementCapabilities",   CIM_UINT16|CIM_FLAG_ARRAY },
+    { L"PowerManagementSupported",      CIM_BOOLEAN },
+    { L"SmartBatteryVersion",           CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Status",                        CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"StatusInfo",                    CIM_UINT16 },
+    { L"SystemCreationClassName",       CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"SystemName",                    CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"TimeOnBattery",                 CIM_UINT32 },
+    { L"TimeToFullCharge",              CIM_UINT32 },
+};
 static const struct column col_bios[] =
 {
     { L"BIOSVersion",                    CIM_STRING|CIM_FLAG_ARRAY|COL_FLAG_DYNAMIC },
@@ -151,9 +187,12 @@ static const struct column col_compsys[] =
     { L"PartOfDomain",              CIM_BOOLEAN },
 #endif
     { L"PCSystemType",              CIM_UINT16 },
+    { L"PowerState",                CIM_UINT16 },
+    { L"PowerSupplyState",          CIM_UINT16 },
     { L"SystemFamily",              CIM_STRING|COL_FLAG_DYNAMIC },
     { L"SystemSKUNumber",           CIM_STRING|COL_FLAG_DYNAMIC },
     { L"SystemType",                CIM_STRING },
+    { L"ThermalState",              CIM_UINT16 },
     { L"TotalPhysicalMemory",       CIM_UINT64 },
     { L"UserName",                  CIM_STRING|COL_FLAG_DYNAMIC },
 };
@@ -658,6 +697,7 @@ static const struct column col_processor[] =
 #endif
     { L"Family",                    CIM_UINT16 },
     { L"Level",                     CIM_UINT16 },
+    { L"LoadPercentage",            CIM_UINT16 },
     { L"Manufacturer",              CIM_STRING|COL_FLAG_DYNAMIC },
     { L"MaxClockSpeed",             CIM_UINT32 },
     { L"Name",                      CIM_STRING|COL_FLAG_DYNAMIC },
@@ -666,6 +706,7 @@ static const struct column col_processor[] =
     { L"ProcessorId",               CIM_STRING|COL_FLAG_DYNAMIC },
     { L"ProcessorType",             CIM_UINT16 },
     { L"Revision",                  CIM_UINT16 },
+    { L"Status",                    CIM_STRING },
     { L"UniqueId",                  CIM_STRING },
     { L"Version",                   CIM_STRING|COL_FLAG_DYNAMIC },
 };
@@ -1166,6 +1207,42 @@ struct record_cdromdrive
     const WCHAR *pnpdevice_id;
 #endif
 };
+struct record_battery
+{
+    UINT16       availability;
+    UINT32       battery_recharge_time;
+    UINT16       battery_status;
+    const WCHAR *caption;
+    UINT16       chemistry;
+    UINT32       config_errorcode;
+    int          config_userconfig;
+    const WCHAR *creation_class_name;
+    const WCHAR *description;
+    UINT32       design_capacity;
+    UINT64       design_voltage;
+    const WCHAR *device_id;
+    int          error_cleared;
+    const WCHAR *error_description;
+    UINT16       estimated_charge_remaining;
+    UINT32       estimated_run_time;
+    UINT32       expected_battery_life;
+    UINT32       expected_life;
+    UINT32       full_charge_capacity;
+    const WCHAR *install_date;
+    UINT32       last_error_code;
+    UINT32       max_recharge_time;
+    const WCHAR *name;
+    const WCHAR *pnp_device_id;
+    const struct array *power_caps;
+    int          power_management_supported;
+    const WCHAR *smart_battery_version;
+    const WCHAR *status;
+    UINT16       status_info;
+    const WCHAR *system_creation_class_name;
+    const WCHAR *system_name;
+    UINT32       time_on_battery;
+    UINT32       time_to_full_charge;
+};
 struct record_computersystem
 {
     const WCHAR *description;
@@ -1181,9 +1258,12 @@ struct record_computersystem
     int          partofdomain;
 #endif
     UINT16       pcsystemtype;
+    UINT16       power_state;
+    UINT16       power_supply_state;
     const WCHAR *systemfamily;
     const WCHAR *systemskunumber;
     const WCHAR *systemtype;
+    UINT16       thermal_state;
     UINT64       total_physical_memory;
     const WCHAR *username;
 };
@@ -1628,6 +1708,7 @@ struct record_processor
     const WCHAR *device_id;
     UINT16       family;
     UINT16       level;
+    UINT16       load_percentage;
     const WCHAR *manufacturer;
     UINT32       maxclockspeed;
     const WCHAR *name;
@@ -1636,6 +1717,7 @@ struct record_processor
     const WCHAR *processor_id;
     UINT16       processortype;
     UINT16       revision;
+    const WCHAR *status;
     const WCHAR *unique_id;
     const WCHAR *version;
 };
@@ -2287,6 +2369,10 @@ struct smbios_chassis
     BYTE                 version;
     BYTE                 serial;
     BYTE                 asset_tag;
+    BYTE                 boot_up_state;
+    BYTE                 power_supply_state;
+    BYTE                 thermal_state;
+    BYTE                 security_status;
 };
 
 struct smbios_system
@@ -2308,6 +2394,10 @@ struct smbios_memarray
     BYTE                 location;
     BYTE                 use;
     BYTE                 error_correction;
+    DWORD                max_capacity;
+    WORD                 error_handle;
+    WORD                 num_devices;
+    UINT64               extended_max_capacity;
 };
 
 struct smbios_processor
@@ -2956,6 +3046,25 @@ static UINT16 get_compsys_pcsystemtype(void)
     return ret;
 }
 
+static void get_compsys_power_state( const char *buf, UINT len, UINT16 *power_state,
+                                     UINT16 *power_supply_state, UINT16 *thermal_state )
+{
+    const struct smbios_header *hdr;
+    const struct smbios_chassis *chassis;
+
+    *power_state = 0;
+    *power_supply_state = 2; /* Unknown */
+    *thermal_state = 2;      /* Unknown */
+    if (!(hdr = find_smbios_entry( SMBIOS_TYPE_CHASSIS, 0, buf, len )) ||
+        hdr->length <= offsetof(struct smbios_chassis, thermal_state))
+        return;
+    chassis = (const struct smbios_chassis *)hdr;
+    if (chassis->power_supply_state >= 1 && chassis->power_supply_state <= 5)
+        *power_supply_state = chassis->power_supply_state;
+    if (chassis->thermal_state >= 1 && chassis->thermal_state <= 5)
+        *thermal_state = chassis->thermal_state;
+}
+
 static enum fill_status fill_compsys( struct table *table, const struct expr *cond )
 {
     struct record_computersystem *rec;
@@ -2980,6 +3089,7 @@ static enum fill_status fill_compsys( struct table *table, const struct expr *co
     rec->name                   = get_computername();
     rec->num_processors         = get_physical_processor_count( buf, len, &rec->num_logical_processors );
     rec->pcsystemtype           = get_compsys_pcsystemtype();
+    get_compsys_power_state( buf, len, &rec->power_state, &rec->power_supply_state, &rec->thermal_state );
     rec->systemfamily           = get_smbios_string( SMBIOS_TYPE_SYSTEM, 0, offsetof(struct smbios_system, family), buf, len );
     rec->systemskunumber        = get_smbios_string( SMBIOS_TYPE_SYSTEM, 0, offsetof(struct smbios_system, sku), buf, len );
     rec->systemtype             = get_systemtype();
@@ -6155,21 +6265,53 @@ static UINT16 get_physicalmemoryarray_errorcorrection(void)
     return ret;
 }
 
+static void get_physicalmemoryarray_capacity( UINT32 *max_capacity, UINT64 *max_capacity_ex )
+{
+    const struct smbios_header *hdr;
+    const struct smbios_memarray *array;
+    UINT64 capacity_kb = 0;
+    UINT len;
+    char *buf;
+
+    *max_capacity = 0;
+    *max_capacity_ex = 0;
+    len = GetSystemFirmwareTable( RSMB, 0, NULL, 0 );
+    if (!(buf = malloc( len ))) return;
+    GetSystemFirmwareTable( RSMB, 0, buf, len );
+    hdr = find_smbios_entry( SMBIOS_TYPE_MEMARRAY, 0, buf, len );
+    if (hdr && hdr->length >= offsetof(struct smbios_memarray, max_capacity) + sizeof(array->max_capacity))
+    {
+        array = (const struct smbios_memarray *)hdr;
+        if (array->max_capacity == 0x80000000)
+        {
+            if (hdr->length >= offsetof(struct smbios_memarray, extended_max_capacity) +
+                                sizeof(array->extended_max_capacity))
+                capacity_kb = array->extended_max_capacity / 1024;
+        }
+        else
+            capacity_kb = array->max_capacity;
+    }
+    free( buf );
+    *max_capacity_ex = capacity_kb;
+    *max_capacity = capacity_kb > MAXDWORD ? MAXDWORD : (UINT32)capacity_kb;
+}
+
 static enum fill_status fill_physicalmemoryarray( struct table *table, const struct expr *cond )
 {
     struct record_physicalmemoryarray *rec;
     enum fill_status status = FILL_STATUS_UNFILTERED;
     UINT row = 0;
-    UINT64 max_capacity;
+    UINT32 max_capacity;
+    UINT64 max_capacity_ex;
 
     if (!resize_table( table, 1, sizeof(*rec) )) return FILL_STATUS_FAILED;
 
-    max_capacity = get_total_physical_memory();
+    get_physicalmemoryarray_capacity( &max_capacity, &max_capacity_ex );
 
     rec = (struct record_physicalmemoryarray *)table->data;
     rec->caption              = L"Physical Memory Array";
-    rec->max_capacity         = max_capacity > 0x400000 ? 0x400000 : max_capacity;
-    rec->max_capacity_ex      = max_capacity;
+    rec->max_capacity         = max_capacity;
+    rec->max_capacity_ex      = max_capacity_ex;
     rec->memoryerrorcorrection = get_physicalmemoryarray_errorcorrection();
     rec->name                 = L"Physical Memory Array";
     if (!match_row( table, row, cond, &status )) free_row_values( table, row );
@@ -6290,6 +6432,22 @@ static WCHAR *get_reg_multisz_csv( HKEY key, const WCHAR *value )
     return ret;
 }
 
+static WCHAR *get_pnp_class_name( const WCHAR *guid )
+{
+    WCHAR path[MAX_PATH];
+    HKEY key;
+    WCHAR *ret = NULL;
+
+    if (!guid || swprintf( path, ARRAY_SIZE(path), L"System\\CurrentControlSet\\Control\\Class\\%s", guid ) < 0)
+        return NULL;
+    if (!RegOpenKeyExW( HKEY_LOCAL_MACHINE, path, 0, KEY_QUERY_VALUE, &key ))
+    {
+        ret = get_reg_value( key, L"Class" );
+        RegCloseKey( key );
+    }
+    return ret;
+}
+
 static struct record_pnpentity *get_pnp_entities( UINT *count )
 {
     WCHAR class[MAX_PATH], product[MAX_PATH], instance[MAX_PATH];
@@ -6351,7 +6509,7 @@ static struct record_pnpentity *get_pnp_entities( UINT *count )
                             ret[i].description = get_reg_value( key_instance, L"DeviceDesc" );
                             ret[i].manufacturer = get_reg_value( key_instance, L"Mfg" );
                             ret[i].name = ret[i].caption ? wcsdup( ret[i].caption ) : NULL;
-                            ret[i].pnp_class = get_reg_value( key_instance, L"Class" );
+                            ret[i].pnp_class = get_pnp_class_name( ret[i].class_guid );
                             ret[i].pnp_device_id = ret[i].device_id ? wcsdup( ret[i].device_id ) : NULL;
 #else
                             ret[i].manufacturer = L"The Wine Project";
@@ -6760,6 +6918,29 @@ static enum fill_status fill_cache_memory( struct table *table, const struct exp
     return status;
 }
 
+static UINT16 get_processor_load_percentage(void)
+{
+    FILETIME idle1, kernel1, user1, idle2, kernel2, user2;
+    ULONGLONG idle, kernel, user, total;
+    UINT16 percent;
+
+    if (!GetSystemTimes( &idle1, &kernel1, &user1 )) return 0;
+    Sleep( 100 );
+    if (!GetSystemTimes( &idle2, &kernel2, &user2 )) return 0;
+
+    idle = ((ULONGLONG)idle2.dwHighDateTime << 32 | idle2.dwLowDateTime) -
+           ((ULONGLONG)idle1.dwHighDateTime << 32 | idle1.dwLowDateTime);
+    kernel = ((ULONGLONG)kernel2.dwHighDateTime << 32 | kernel2.dwLowDateTime) -
+             ((ULONGLONG)kernel1.dwHighDateTime << 32 | kernel1.dwLowDateTime);
+    user = ((ULONGLONG)user2.dwHighDateTime << 32 | user2.dwLowDateTime) -
+           ((ULONGLONG)user1.dwHighDateTime << 32 | user1.dwLowDateTime);
+    total = kernel + user; /* kernel time includes idle time */
+    if (!total || idle >= total) return 0;
+
+    percent = (UINT16)((total - idle) * 100 / total);
+    return percent > 100 ? 100 : percent;
+}
+
 #ifdef __REACTOS__
 static WCHAR *get_processor_reg_str( const WCHAR *value, const WCHAR *fallback )
 {
@@ -6806,6 +6987,7 @@ static enum fill_status fill_processor_without_smbios( struct table *table, cons
     rec->device_id              = wcsdup( L"CPU0" );
     rec->family                 = 2;
     rec->level                  = info->ProcessorLevel;
+    rec->load_percentage        = get_processor_load_percentage();
     rec->manufacturer           = get_processor_reg_str( L"VendorIdentifier", L"Unknown" );
     rec->maxclockspeed          = get_processor_maxclockspeed( 0 );
     rec->name                   = get_processor_reg_str( L"ProcessorNameString", L"Unknown CPU" );
@@ -6814,6 +6996,7 @@ static enum fill_status fill_processor_without_smbios( struct table *table, cons
     rec->processor_id           = wcsdup( L"0000000000000000" );
     rec->processortype          = 3;
     rec->revision               = info->ProcessorRevision;
+    rec->status                 = L"OK";
     rec->unique_id              = NULL;
     rec->version                = wcsdup( version );
 
@@ -6835,6 +7018,7 @@ static enum fill_status fill_processor( struct table *table, const struct expr *
     const struct smbios_processor *proc;
     struct record_processor *rec;
     UINT i, len, offset = 0, num_rows = 0, num_packages;
+    UINT16 load_percentage;
     enum fill_status status = FILL_STATUS_UNFILTERED;
     SYSTEM_CPU_INFORMATION info;
     char *buf;
@@ -6863,6 +7047,8 @@ static enum fill_status fill_processor( struct table *table, const struct expr *
     }
 #endif
 
+    load_percentage = get_processor_load_percentage();
+
     for (i = 0; i < num_packages; i++)
     {
 #ifdef __REACTOS__
@@ -6886,6 +7072,7 @@ static enum fill_status fill_processor( struct table *table, const struct expr *
         rec->device_id              = wcsdup( device_id );
         rec->family                 = proc->family;
         rec->level                  = info.ProcessorLevel;
+        rec->load_percentage        = load_percentage;
         rec->manufacturer           = get_processor_manufacturer( i, buf, len );
         rec->maxclockspeed          = get_processor_maxclockspeed( i );
         rec->name                   = get_processor_name( i, buf, len );
@@ -6900,6 +7087,7 @@ static enum fill_status fill_processor( struct table *table, const struct expr *
         rec->processor_id           = wcsdup( processor_id );
         rec->processortype          = proc->type;
         rec->revision               = info.ProcessorRevision;
+        rec->status                 = L"OK";
         rec->version                = wcsdup( version );
         if (!match_row( table, i, cond, &status ))
         {
@@ -7445,7 +7633,8 @@ static int get_systemenclosure_lockpresent( const char *buf, UINT len )
     const struct smbios_header *hdr;
     const struct smbios_chassis *chassis;
 
-    if (!(hdr = find_smbios_entry( SMBIOS_TYPE_CHASSIS, 0, buf, len )) || hdr->length < sizeof(*chassis)) return 0;
+    if (!(hdr = find_smbios_entry( SMBIOS_TYPE_CHASSIS, 0, buf, len )) ||
+        hdr->length <= offsetof(struct smbios_chassis, type)) return 0;
 
     chassis = (const struct smbios_chassis *)hdr;
     return (chassis->type & 0x80) ? -1 : 0;
@@ -7473,7 +7662,8 @@ static struct array *get_systemenclosure_chassistypes( const char *buf, UINT len
     struct array *ret = NULL;
     UINT16 *types;
 
-    if (!(hdr = find_smbios_entry( SMBIOS_TYPE_CHASSIS, 0, buf, len )) || hdr->length < sizeof(*chassis)) goto done;
+    if (!(hdr = find_smbios_entry( SMBIOS_TYPE_CHASSIS, 0, buf, len )) ||
+        hdr->length <= offsetof(struct smbios_chassis, type)) goto done;
     chassis = (const struct smbios_chassis *)hdr;
 
     if (!(ret = malloc( sizeof(*ret) ))) goto done;
@@ -8609,6 +8799,242 @@ failed:
     return FILL_STATUS_FAILED;
 }
 
+#define MAX_BATTERY_COUNT 16
+
+struct battery_data
+{
+    WCHAR *name;
+    WCHAR *pnp_device_id;
+    BATTERY_INFORMATION info;
+    BATTERY_STATUS status;
+    BOOL info_valid;
+    BOOL status_valid;
+    ULONG estimated_time;
+    BOOL estimated_valid;
+};
+
+static UINT get_batteries( struct battery_data *batteries, UINT capacity )
+{
+    SP_DEVICE_INTERFACE_DATA interface_data = { .cbSize = sizeof(interface_data) };
+    HDEVINFO devices;
+    UINT count = 0, index;
+
+    devices = SetupDiGetClassDevsW( &GUID_DEVICE_BATTERY, NULL, NULL,
+                                    DIGCF_PRESENT | DIGCF_DEVICEINTERFACE );
+    if (devices == INVALID_HANDLE_VALUE) return 0;
+
+    for (index = 0; count < capacity; index++)
+    {
+        SP_DEVINFO_DATA device_data = { .cbSize = sizeof(device_data) };
+        SP_DEVICE_INTERFACE_DETAIL_DATA_W *detail;
+        BATTERY_QUERY_INFORMATION query;
+        BATTERY_WAIT_STATUS wait_status;
+        DWORD returned;
+        ULONG tag = BATTERY_TAG_INVALID, timeout = 0;
+        HANDLE handle;
+
+        if (!SetupDiEnumDeviceInterfaces( devices, NULL, &GUID_DEVICE_BATTERY,
+                                          index, &interface_data ))
+            break;
+        if (!(detail = get_device_interface_detail( devices, &interface_data, &device_data ))) continue;
+        handle = CreateFileW( detail->DevicePath, GENERIC_READ,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL );
+        free( detail );
+        if (handle == INVALID_HANDLE_VALUE) continue;
+
+        if (!DeviceIoControl( handle, IOCTL_BATTERY_QUERY_TAG, &timeout, sizeof(timeout),
+                              &tag, sizeof(tag), &returned, NULL ) ||
+            returned < sizeof(tag) || tag == BATTERY_TAG_INVALID)
+        {
+            CloseHandle( handle );
+            continue;
+        }
+
+        batteries[count].name = get_device_name( devices, &device_data, L"Battery", index );
+        batteries[count].pnp_device_id = get_device_instance_id( devices, &device_data );
+        memset( &batteries[count].info, 0, sizeof(batteries[count].info) );
+        memset( &batteries[count].status, 0, sizeof(batteries[count].status) );
+        batteries[count].info_valid = FALSE;
+        batteries[count].status_valid = FALSE;
+        batteries[count].estimated_valid = FALSE;
+
+        memset( &query, 0, sizeof(query) );
+        query.BatteryTag = tag;
+        query.InformationLevel = BatteryInformation;
+        if (DeviceIoControl( handle, IOCTL_BATTERY_QUERY_INFORMATION, &query, sizeof(query),
+                             &batteries[count].info, sizeof(batteries[count].info),
+                             &returned, NULL ) && returned >= sizeof(batteries[count].info))
+            batteries[count].info_valid = TRUE;
+
+        memset( &wait_status, 0, sizeof(wait_status) );
+        wait_status.BatteryTag = tag;
+        if (DeviceIoControl( handle, IOCTL_BATTERY_QUERY_STATUS, &wait_status, sizeof(wait_status),
+                             &batteries[count].status, sizeof(batteries[count].status),
+                             &returned, NULL ) && returned >= sizeof(batteries[count].status))
+            batteries[count].status_valid = TRUE;
+
+        query.InformationLevel = BatteryEstimatedTime;
+        query.AtRate = 0;
+        if (DeviceIoControl( handle, IOCTL_BATTERY_QUERY_INFORMATION, &query, sizeof(query),
+                             &batteries[count].estimated_time, sizeof(batteries[count].estimated_time),
+                             &returned, NULL ) && returned >= sizeof(batteries[count].estimated_time) &&
+            batteries[count].estimated_time != BATTERY_UNKNOWN_TIME)
+            batteries[count].estimated_valid = TRUE;
+
+        CloseHandle( handle );
+        count++;
+    }
+
+    SetupDiDestroyDeviceInfoList( devices );
+    return count;
+}
+
+static UINT16 get_battery_chemistry( const UCHAR *chemistry )
+{
+    if (!memcmp( chemistry, "Li-I", 4 ) || !memcmp( chemistry, "LION", 4 ) ||
+        !memcmp( chemistry, "LiIo", 4 ) || !memcmp( chemistry, "LiON", 4 ))
+        return 6; /* Lithium-ion */
+    if (!memcmp( chemistry, "LiP", 3 )) return 8; /* Lithium Polymer */
+    if (!memcmp( chemistry, "NiMH", 4 )) return 5; /* Nickel Metal Hydride */
+    if (!memcmp( chemistry, "NiCd", 4 )) return 4; /* Nickel Cadmium */
+    if (!memcmp( chemistry, "PbAc", 4 )) return 3; /* Lead Acid */
+    if (!memcmp( chemistry, "ZnA", 3 )) return 7; /* Zinc air */
+    return 2; /* Unknown */
+}
+
+static UINT16 get_battery_charge_percent( const struct battery_data *battery )
+{
+    if (battery->status_valid && battery->info_valid &&
+        battery->status.Capacity != BATTERY_UNKNOWN_CAPACITY &&
+        battery->info.FullChargedCapacity != 0 &&
+        battery->info.FullChargedCapacity != BATTERY_UNKNOWN_CAPACITY)
+    {
+        UINT64 percent = (UINT64)battery->status.Capacity * 100 / battery->info.FullChargedCapacity;
+        return percent > 100 ? 100 : (UINT16)percent;
+    }
+    return 0;
+}
+
+static UINT16 get_battery_status( const struct battery_data *battery, UINT16 percent )
+{
+    ULONG state = battery->status_valid ? battery->status.PowerState : 0;
+
+    if (state & BATTERY_CHARGING)
+    {
+        if (battery->status_valid && battery->info_valid &&
+            battery->info.FullChargedCapacity != 0 &&
+            battery->info.FullChargedCapacity != BATTERY_UNKNOWN_CAPACITY &&
+            battery->status.Capacity != BATTERY_UNKNOWN_CAPACITY &&
+            battery->status.Capacity >= battery->info.FullChargedCapacity)
+            return 3; /* Fully Charged */
+        if (state & BATTERY_CRITICAL) return 9; /* Charging and Critical */
+        if (percent < 33) return 8; /* Charging and Low */
+        return 6; /* Charging */
+    }
+    if (state & BATTERY_DISCHARGING)
+    {
+        if ((state & BATTERY_CRITICAL) || percent < 10) return 5; /* Critical */
+        if (percent < 33) return 4; /* Low */
+        return 1; /* Other: the battery is discharging */
+    }
+    if ((state & BATTERY_POWER_ON_LINE) || percent >= 100)
+        return percent >= 100 ? 3 : 2; /* Fully Charged or Unknown (on AC) */
+    return 2; /* Unknown */
+}
+
+static enum fill_status fill_battery( struct table *table, const struct expr *cond )
+{
+    struct battery_data batteries[MAX_BATTERY_COUNT] = {0};
+    struct record_battery *rec;
+    SYSTEM_POWER_STATUS power_status;
+    WCHAR text[64];
+    UINT count, i, offset = 0, row = 0;
+    enum fill_status status = FILL_STATUS_UNFILTERED;
+    BOOL have_power_status;
+
+    if (!(count = get_batteries( batteries, ARRAY_SIZE(batteries) )))
+    {
+        table->num_rows = 0;
+        return status;
+    }
+    if (!resize_table( table, count, sizeof(*rec) ))
+    {
+        status = FILL_STATUS_FAILED;
+        goto done;
+    }
+
+    have_power_status = GetSystemPowerStatus( &power_status );
+
+    for (i = 0; i < count; i++)
+    {
+        UINT16 percent;
+
+        rec = (struct record_battery *)(table->data + offset);
+        rec->availability = 3; /* Running/Full Power */
+        rec->caption = wcsdup( batteries[i].name );
+        rec->chemistry = 2;
+        rec->creation_class_name = wcsdup( L"Win32_Battery" );
+        rec->description = wcsdup( batteries[i].name );
+        rec->device_id = batteries[i].pnp_device_id ? wcsdup( batteries[i].pnp_device_id ) : NULL;
+        if (!rec->device_id)
+        {
+            swprintf( text, ARRAY_SIZE(text), L"Battery%u", i );
+            rec->device_id = wcsdup( text );
+        }
+        rec->name = wcsdup( batteries[i].name );
+        rec->pnp_device_id = batteries[i].pnp_device_id ? wcsdup( batteries[i].pnp_device_id ) : NULL;
+        rec->power_management_supported = 0;
+        rec->status = wcsdup( L"OK" );
+        rec->status_info = 3; /* Enabled */
+        rec->system_creation_class_name = wcsdup( L"Win32_ComputerSystem" );
+        rec->system_name = get_computername();
+
+        if (batteries[i].info_valid)
+        {
+            rec->chemistry = get_battery_chemistry( batteries[i].info.Chemistry );
+            if (batteries[i].info.DesignedCapacity != BATTERY_UNKNOWN_CAPACITY)
+                rec->design_capacity = batteries[i].info.DesignedCapacity;
+            if (batteries[i].info.FullChargedCapacity != BATTERY_UNKNOWN_CAPACITY)
+                rec->full_charge_capacity = batteries[i].info.FullChargedCapacity;
+        }
+        if (batteries[i].status_valid && batteries[i].status.Voltage != BATTERY_UNKNOWN_VOLTAGE)
+            rec->design_voltage = batteries[i].status.Voltage;
+
+        percent = get_battery_charge_percent( &batteries[i] );
+        if ((!batteries[i].status_valid || !batteries[i].info_valid ||
+             batteries[i].info.FullChargedCapacity == 0 ||
+             batteries[i].info.FullChargedCapacity == BATTERY_UNKNOWN_CAPACITY) &&
+            have_power_status && power_status.BatteryLifePercent <= 100)
+            percent = power_status.BatteryLifePercent;
+        rec->estimated_charge_remaining = percent;
+        rec->battery_status = get_battery_status( &batteries[i], percent );
+        if (batteries[i].estimated_valid)
+            rec->estimated_run_time = batteries[i].estimated_time / 60;
+        else if (have_power_status && power_status.BatteryLifeTime != (DWORD)-1)
+            rec->estimated_run_time = power_status.BatteryLifeTime / 60;
+
+        if (!match_row( table, row, cond, &status ))
+        {
+            free_row_values( table, row );
+            continue;
+        }
+        offset += sizeof(*rec);
+        row++;
+    }
+
+    TRACE("created %u rows\n", row);
+    table->num_rows = row;
+
+done:
+    for (i = 0; i < count; i++)
+    {
+        free( batteries[i].name );
+        free( batteries[i].pnp_device_id );
+    }
+    return status;
+}
+
 static enum fill_status fill_thermalzoneinformation( struct table *table,
                                                      const struct expr *cond )
 {
@@ -9031,6 +9457,7 @@ static struct table cimv2_builtin_classes[] =
     { L"SoftwareLicensingProduct", C(col_softwarelicensingproduct), D(data_softwarelicensingproduct) },
     { L"StdRegProv", C(col_stdregprov), D(data_stdregprov) },
     { L"SystemRestore", C(col_sysrestore), D(data_sysrestore) },
+    { L"Win32_Battery", C(col_battery), 0, 0, NULL, fill_battery },
     { L"Win32_BIOS", C(col_bios), 0, 0, NULL, fill_bios },
     { L"Win32_BaseBoard", C(col_baseboard), 0, 0, NULL, fill_baseboard },
     { L"Win32_CacheMemory", C(col_cache_memory), 0, 0, NULL, fill_cache_memory },

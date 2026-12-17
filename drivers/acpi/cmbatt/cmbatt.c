@@ -1545,24 +1545,18 @@ CmBattQueryInformation(IN PCMBATT_DEVICE_EXTENSION FdoExtension,
                         (CmBattDebug & CMBATT_GENERIC_WARNING))
                             DbgPrint("CmBattQueryInformation: Can't calculate EstimatedTime.\n");
 
-                    /* Check if we don't have a rate and capacity is going down */
+                    /*
+                     * The battery API requires a successful query that returns
+                     * BATTERY_UNKNOWN_TIME when the estimate is not available.
+                     */
                     if ((FdoExtension->Rate == BATTERY_UNKNOWN_RATE) &&
-                        (FdoExtension->BstData.State & ACPI_BATT_STAT_DISCHARG))
-                    {
-                        /* We have to fail, since we lack data */
-                        Status = STATUS_INVALID_DEVICE_REQUEST;
-                        if (CmBattDebug & CMBATT_GENERIC_WARNING)
-                            DbgPrint("----------------------   PresentRate = BATTERY_UNKNOWN_RATE\n");
-                    }
+                        (FdoExtension->BstData.State & ACPI_BATT_STAT_DISCHARG) &&
+                        (CmBattDebug & CMBATT_GENERIC_WARNING))
+                        DbgPrint("----------------------   PresentRate = BATTERY_UNKNOWN_RATE\n");
 
-                    /* If we don't have capacity, the rate is useless */
-                    if (RemainingCapacity == BATTERY_UNKNOWN_CAPACITY)
-                    {
-                        /* We have to fail the request */
-                        Status = STATUS_INVALID_DEVICE_REQUEST;
-                        if (CmBattDebug & CMBATT_GENERIC_WARNING)
-                            DbgPrint("----------------------   RemainingCapacity = BATTERY_UNKNOWN_CAPACITY\n");
-                    }
+                    if ((RemainingCapacity == BATTERY_UNKNOWN_CAPACITY) &&
+                        (CmBattDebug & CMBATT_GENERIC_WARNING))
+                        DbgPrint("----------------------   RemainingCapacity = BATTERY_UNKNOWN_CAPACITY\n");
                 }
                 else
                 {

@@ -54,11 +54,49 @@ ReadMemoryDevices(MEMORY_DEVICE *Devices, ULONG Max)
     return Count;
 }
 
+static
+ULONGLONG
+ReadMemoryArrayCapacity(void)
+{
+    ULONG Size = GetSystemFirmwareTable(RSMB_SIGNATURE, 0, NULL, 0), TableSize;
+    UCHAR *Buffer, *Entry, *End, *Next;
+    ULONGLONG Capacity = 0;
+
+    if (!Size || !(Buffer = HeapAlloc(GetProcessHeap(), 0, Size)))
+        return 0;
+    GetSystemFirmwareTable(RSMB_SIGNATURE, 0, Buffer, Size);
+    TableSize = *(ULONG *)(Buffer + 4);
+    Entry = Buffer + 8;
+    End = Entry + min(TableSize, Size - 8);
+    while (Entry + 4 <= End && Entry[1] >= 4 && Entry[0] != 127)
+    {
+        for (Next = Entry + Entry[1]; Next + 1 < End && (Next[0] || Next[1]); Next++)
+            ;
+        if (Entry[0] == 16 && Entry[1] >= 0x0f && !Capacity)
+        {
+            ULONG Max;
+            ULONGLONG Extended;
+
+            memcpy(&Max, Entry + 0x07, sizeof(Max));
+            if (Max == 0x80000000 && Entry[1] >= 0x17)
+            {
+                memcpy(&Extended, Entry + 0x0f, sizeof(Extended));
+                Capacity = Extended / 1024;
+            }
+            else if (Max != 0x80000000)
+                Capacity = Max;
+        }
+        Entry = Next + 2;
+    }
+    HeapFree(GetProcessHeap(), 0, Buffer);
+    return Capacity;
+}
+
 START_TEST(PhysicalMemory)
 {
     MEMORY_DEVICE Devices[64];
     ULONG DeviceCount, Instances = 0, Matched = 0;
-    ULONGLONG Total = 0, Installed = 0;
+    ULONGLONG Total = 0, Installed = 0, Capacity;
     IWbemServices *Services;
     IEnumWbemClassObject *Enum = NULL;
     IWbemClassObject *Object;
@@ -79,6 +117,56 @@ START_TEST(PhysicalMemory)
     ok_hex(hr, S_OK);
     if (!Services)
         return;
+
+    Capacity = ReadMemoryArrayCapacity();
+    if (!Capacity)
+        skip("no SMBIOS physical memory array\n");
+    else
+    {
+        IEnumWbemClassObject *ArrayEnum = NULL;
+        IWbemClassObject *ArrayObject;
+        BSTR ArrayLanguage = SysAllocString(L"WQL");
+        BSTR ArrayQuery = SysAllocString(L"SELECT * FROM Win32_PhysicalMemoryArray");
+        ULONG ArrayGot, Arrays = 0;
+        HRESULT ArrayHr;
+
+        ArrayHr = IWbemServices_ExecQuery(Services, ArrayLanguage, ArrayQuery,
+                                          WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY,
+                                          NULL, &ArrayEnum);
+        ok_hex(ArrayHr, S_OK);
+        while (ArrayEnum && IEnumWbemClassObject_Next(ArrayEnum, WBEM_INFINITE, 1, &ArrayObject, &ArrayGot) == S_OK &&
+               ArrayGot)
+        {
+            VARIANT Value;
+            CIMTYPE Type;
+            LONG MaxCapacity = -1;
+            ULONGLONG MaxCapacityEx = 0;
+
+            Arrays++;
+            VariantInit(&Value);
+            ok_hex(IWbemClassObject_Get(ArrayObject, L"MaxCapacity", 0, &Value, &Type, NULL), S_OK);
+            ok_long(Type, CIM_UINT32);
+            if (V_VT(&Value) == VT_I4)
+                MaxCapacity = V_I4(&Value);
+            VariantClear(&Value);
+            VariantInit(&Value);
+            ok_hex(IWbemClassObject_Get(ArrayObject, L"MaxCapacityEx", 0, &Value, &Type, NULL), S_OK);
+            ok_long(Type, CIM_UINT64);
+            if (V_VT(&Value) == VT_BSTR)
+                MaxCapacityEx = _wcstoui64(V_BSTR(&Value), NULL, 10);
+            VariantClear(&Value);
+            ok(MaxCapacity == (LONG)(Capacity > 0xffffffff ? 0xffffffff : Capacity),
+               "MaxCapacity %ld, SMBIOS %I64u KB\n", MaxCapacity, Capacity);
+            ok(MaxCapacityEx == Capacity, "MaxCapacityEx %I64u, SMBIOS %I64u KB\n", MaxCapacityEx, Capacity);
+            IWbemClassObject_Release(ArrayObject);
+        }
+        ok_long(Arrays, 1);
+        if (ArrayEnum)
+            IEnumWbemClassObject_Release(ArrayEnum);
+        SysFreeString(ArrayLanguage);
+        SysFreeString(ArrayQuery);
+    }
+
     hr = IWbemServices_ExecQuery(Services, Language, Query, WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY, NULL,
                                  &Enum);
     ok_hex(hr, S_OK);

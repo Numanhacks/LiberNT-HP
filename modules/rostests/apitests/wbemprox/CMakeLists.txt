@@ -1,5 +1,6 @@
 
 list(APPEND SOURCE
+    Battery.c
     ClassDefinition.c
     common.c
     decoupled.c
@@ -12,6 +13,7 @@ list(APPEND SOURCE
     Projection.c
     repository.c
     SerialPort.c
+    SystemInfo.c
     testlist.c
     USBHub.c)
 

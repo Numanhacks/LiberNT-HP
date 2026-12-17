@@ -618,7 +618,7 @@ static NTSTATUS AcpiThermalSetActiveLevel(PPDO_DEVICE_DATA DeviceData, UCHAR Lev
     if (NT_SUCCESS(FirstFailure))
     {
         DeviceData->ThermalActiveLevel = Level;
-        DPRINT1("ACPI: Thermal active cooling level set to %u (%lu device(s))\n", Level, DeviceCount);
+        DPRINT("ACPI: Thermal active cooling level set to %u (%lu device(s))\n", Level, DeviceCount);
     }
     ExFreePoolWithTag(Devices, ACPI_THERMAL_DEVICE_TAG);
     return FirstFailure;
@@ -673,7 +673,7 @@ static VOID NTAPI AcpiThermalNotify(PVOID Context, ULONG Value)
         return;
 
     InterlockedIncrement(&DeviceData->ThermalStamp);
-    DPRINT1("ACPI: Thermal notification 0x%lx, stamp %ld\n", Value, DeviceData->ThermalStamp);
+    DPRINT("ACPI: Thermal notification 0x%lx, stamp %ld\n", Value, DeviceData->ThermalStamp);
     AcpiThermalQueueQueryWork(DeviceData);
 }
 
