@@ -9,7 +9,7 @@ On the `hp-laptop` branch, read `HANDOFF.md` first: it has the current state, ex
   - GitHub: `gh issue list -R LiberNT/LiberNT --state open --limit 60` (and check open PRs / `origin/master`).
   - LiberNT Tracker: `https://libernt.com/w/libernt/issues/` (via browser subagent; read comments too).
 - **Measure on Windows 11 first** (this host is Windows 11 — verify exports with `pefile` and behavior with `ctypes`/black-box tests before changing Win32 APIs).
-- **Verify in QEMU UEFI** (`qemu-11.1.0\qemu-system-x86_64.exe` with `pflash` OVMF + fresh copy of `edk2-i386-vars.fd`, `-serial file:...`, `-monitor tcp:127.0.0.1:4444` for `screendump`/`sendkey`) before publishing.
+- **Verify in QEMU UEFI (overrides the Linux `vm_monitor.py` / `LiberNT.img` / 30s section below)**: this Windows host has **no** `vm_monitor.py` and **no** `LiberNT.img`. Boot `output-Clang-amd64-release\LiberNT.iso` (release ISO, not debug) with `qemu-11.1.0\qemu-system-x86_64.exe -machine q35,accel=whpx -cpu max -m 4096 -smp 4` + `pflash` OVMF (`edk2-x86_64-code.fd` + fresh copy of `edk2-i386-vars.fd`), `-serial file:...`, `-monitor tcp:127.0.0.1:4444` (`screendump`/`sendkey`), and allow **90–110 seconds** to reach the desktop (see exact command in `HANDOFF.md`).
 - **Publish HP updates** with `cmake -DLIBERNT_BUILD_NUMBER=<utc-minutes-since-2026-01-01> output-Clang-amd64-release`, `ninja -C output-Clang-amd64-release -j6 liberntiso`, then `python scripts\hp-update.py --no-build --build <n> --notes "<summary>"` (full ISO whenever core DLLs or boot drivers change).
 - **Commits & PRs**: Author as `Numan Bashir <kemnem56@gmail.com>` with no AI attribution in commits; declare AI assistance in upstream `LiberNT/LiberNT` PR bodies. Keep user replies short with numbered steps.
 
