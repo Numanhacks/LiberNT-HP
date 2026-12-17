@@ -2173,19 +2173,44 @@ CreateLocalLowDirectory(
         FAILED(StringCbCatW(szPath, sizeof(szPath), L"\\AppData\\LocalLow")))
         return;
 
-    if (!CreateDirectoryW(szPath, NULL) && GetLastError() != ERROR_ALREADY_EXISTS)
-        return;
-
     if (ConvertStringSecurityDescriptorToSecurityDescriptorW(L"S:(ML;OICI;NW;;;LW)", SDDL_REVISION_1,
                                                              &pSecurityDescriptor, NULL))
     {
-        if (GetSecurityDescriptorSacl(pSecurityDescriptor, &bPresent, &pSacl, &bDefaulted))
+        SECURITY_ATTRIBUTES sa;
+        BOOL bCreated;
+
+        sa.nLength = sizeof(sa);
+        sa.lpSecurityDescriptor = pSecurityDescriptor;
+        sa.bInheritHandle = FALSE;
+
+        bCreated = CreateDirectoryW(szPath, &sa);
+        if (!bCreated && GetLastError() != ERROR_ALREADY_EXISTS)
+        {
+            LocalFree(pSecurityDescriptor);
+            return;
+        }
+
+        if (!bCreated && GetSecurityDescriptorSacl(pSecurityDescriptor, &bPresent, &pSacl, &bDefaulted))
         {
             dwError = SetNamedSecurityInfoW(szPath, SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION, NULL, NULL, NULL, pSacl);
-            if (dwError != ERROR_SUCCESS)
+            if (dwError == ERROR_ACCESS_DENIED)
+            {
+                HANDLE hDir = CreateFileW(szPath, WRITE_OWNER, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                          NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+                if (hDir != INVALID_HANDLE_VALUE)
+                {
+                    dwError = SetSecurityInfo(hDir, SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION, NULL, NULL, NULL, pSacl);
+                    CloseHandle(hDir);
+                }
+            }
+            if (dwError != ERROR_SUCCESS && dwError != ERROR_ACCESS_DENIED)
                 DPRINT1("SetNamedSecurityInfoW(%S) failed (Error %lu)\n", szPath, dwError);
         }
         LocalFree(pSecurityDescriptor);
+    }
+    else
+    {
+        CreateDirectoryW(szPath, NULL);
     }
 }
 

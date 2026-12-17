@@ -33,7 +33,7 @@ SRSetRestorePointA(PRESTOREPOINTINFOA pRestorePtSpec, PSTATEMGRSTATUS pStateMgrS
 {
     RESTOREPOINTINFOW RPInfoW;
 
-    DPRINT1("SRSetRestorePointA is unimplemented\n");
+    DPRINT("SRSetRestorePointA is unimplemented\n");
 
     if (!pRestorePtSpec)
         return FALSE;
@@ -54,7 +54,7 @@ WINAPI
 SRSetRestorePointW(PRESTOREPOINTINFOW pRestorePtSpec, PSTATEMGRSTATUS pStateMgrStatus)
 {
 
-    DPRINT1("SRSetRestorePointW is unimplemented\n");
+    DPRINT("SRSetRestorePointW is unimplemented\n");
 
     if (!pStateMgrStatus)
         return FALSE;
@@ -70,7 +70,7 @@ DWORD
 WINAPI
 SRRemoveRestorePoint(DWORD dwNumber)
 {
-    DPRINT1("SRRemoveRestorePoint is unimplemented\n");
+    DPRINT("SRRemoveRestorePoint is unimplemented\n");
     return ERROR_SUCCESS;
 }
 
