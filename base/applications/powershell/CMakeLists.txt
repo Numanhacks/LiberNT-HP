@@ -1,0 +1,5 @@
+add_executable(powershell powershell.c)
+set_module_type(powershell win32cui UNICODE)
+add_importlibs(powershell msvcrt kernel32)
+add_cd_file(TARGET powershell DESTINATION reactos/system32/WindowsPowerShell/v1.0 FOR all)
+add_cd_file(TARGET powershell DESTINATION reactos/system32 NAME_ON_CD pwsh.exe FOR all)

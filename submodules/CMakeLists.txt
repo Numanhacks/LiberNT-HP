@@ -16,6 +16,7 @@ endif()
 
 if(ARCH STREQUAL "amd64")
     include(firefox-payload.cmake)
+    include(powershell-payload.cmake)
 endif()
 
 if(ENABLE_LXGPU)

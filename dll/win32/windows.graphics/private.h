@@ -40,6 +40,8 @@
 #include "windows.graphics.capture.h"
 #include "windows.graphics.capture.interop.h"
 #include "windows.graphics.directx.direct3d11.interop.h"
+#include "d3d11.h"
+#include "dxgi.h"
 
 extern IActivationFactory *capture_item_factory;
 extern IActivationFactory *capture_frame_pool_factory;

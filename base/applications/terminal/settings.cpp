@@ -375,9 +375,25 @@ Defaults()
     if (FileExistsInSystem(L"WindowsPowerShell\\v1.0\\powershell.exe"))
     {
         Profile powershell = cmd;
-        powershell.Name = L"Windows PowerShell";
+        powershell.Name = L"PowerShell 7";
         powershell.CommandLine = L"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
         settings.Profiles.push_back(powershell);
+    }
+    else
+    {
+        wchar_t pwshPath[MAX_PATH * 2];
+        DWORD expanded = ExpandEnvironmentStringsW(L"%ProgramFiles%\\PowerShell\\7\\pwsh.exe", pwshPath, MAX_PATH * 2);
+        if (expanded > 0 && expanded < MAX_PATH * 2)
+        {
+            DWORD attr = GetFileAttributesW(pwshPath);
+            if (attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY))
+            {
+                Profile powershell = cmd;
+                powershell.Name = L"PowerShell 7";
+                powershell.CommandLine = L"%ProgramFiles%\\PowerShell\\7\\pwsh.exe";
+                settings.Profiles.push_back(powershell);
+            }
+        }
     }
     if (FileExistsInSystem(L"lxterm.exe"))
     {
