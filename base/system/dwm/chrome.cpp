@@ -571,27 +571,16 @@ DrawCustomCaptionColorBands(DwmGpuTexture &Canvas, const DWM_WIN *Window,
     LONGLONG WinL = Geometry.Left;
     LONGLONG WinT = Geometry.Top;
     LONGLONG WinR = Geometry.Left + Geometry.Width;
-    LONGLONG WinB = Geometry.Top + Geometry.Height;
-    LONGLONG CliL = WinL + Window->ClientX;
     LONGLONG CliT = WinT + Window->ClientY;
-    LONGLONG CliR = WinL + Window->ClientX + Window->ClientWidth;
-    LONGLONG CliB = WinT + Window->ClientY + Window->ClientHeight;
 
-    RECT Bands[4];
+    RECT Bands[1];
     ULONG Count = 0;
-    if (CliT > WinT && DwmGpuDamageBounds(&Bands[Count], CanvasW, CanvasH, WinL, WinT, WinR, CliT))
+    if (CliT > WinT && Window->CaptionHeight > 0 &&
+        DwmGpuDamageBounds(&Bands[Count], CanvasW, CanvasH, WinL, WinT, WinR, CliT))
         ++Count;
-    if (CliB < WinB && DwmGpuDamageBounds(&Bands[Count], CanvasW, CanvasH, WinL, CliB, WinR, WinB))
-        ++Count;
-    LONGLONG MidT = max(WinT, CliT);
-    LONGLONG MidB = min(WinB, CliB);
-    if (MidB > MidT)
-    {
-        if (CliL > WinL && DwmGpuDamageBounds(&Bands[Count], CanvasW, CanvasH, WinL, MidT, CliL, MidB))
-            ++Count;
-        if (CliR < WinR && DwmGpuDamageBounds(&Bands[Count], CanvasW, CanvasH, CliR, MidT, WinR, MidB))
-            ++Count;
-    }
+
+    if (Count == 0)
+        return TRUE;
 
     return DwmBackdropRenderSolidBands(Canvas, WinL, WinT, Geometry.Width, Geometry.Height,
                                        Bands, Count, ResolveCaptionFrameColor(Window),
@@ -877,7 +866,7 @@ DwmChromeRenderWindow(const DWM_WIN *Window, LONG OriginX, LONG OriginY)
     BOOL NoRedirection = (Window->ChromeFlags & DWM_CHROME_NO_REDIRECTION) != 0;
     BOOL HasDwmCaption = ((Window->ChromeFlags & (DWM_CHROME_NO_REDIRECTION | DWM_CHROME_DWM_CAPTION)) != 0) &&
                          (Window->ChromeFlags & DWM_CHROME_HAS_CAPTION) != 0 &&
-                         DwmChromeCaptionHeight(Window) > 0;
+                         Window->CaptionHeight > 0;
     BOOL HasBorder = !Classic &&
                      (Window->ChromeFlags & DWM_CHROME_HAS_BORDER) != 0 &&
                      Window->BorderColor != DWM_COLOR_NONE;
