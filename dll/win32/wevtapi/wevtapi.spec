@@ -1,20 +1,20 @@
 @ stub EvtArchiveExportedLog
-@ stub EvtCancel
+@ stdcall EvtCancel(ptr)
 @ stdcall EvtClearLog(ptr wstr wstr long)
 @ stdcall EvtClose(ptr)
 @ stdcall EvtCreateBookmark(wstr)
 @ stdcall EvtCreateRenderContext(long ptr long)
 @ stdcall EvtExportLog(ptr wstr wstr wstr long)
-@ stub EvtFormatMessage
+@ stdcall EvtFormatMessage(ptr ptr long long ptr long long ptr ptr)
 @ stdcall EvtGetChannelConfigProperty(ptr long long long ptr ptr)
-@ stub EvtGetEventInfo
-@ stub EvtGetEventMetadataProperty
-@ stub EvtGetExtendedStatus
+@ stdcall EvtGetEventInfo(ptr long long ptr ptr)
+@ stdcall EvtGetEventMetadataProperty(ptr long long long ptr ptr)
+@ stdcall EvtGetExtendedStatus(long ptr ptr)
 @ stdcall EvtGetLogInfo(ptr long long ptr ptr)
-@ stub EvtGetObjectArrayProperty
-@ stub EvtGetObjectArraySize
-@ stub EvtGetPublisherMetadataProperty
-@ stub EvtGetQueryInfo
+@ stdcall EvtGetObjectArrayProperty(ptr long long long long ptr ptr)
+@ stdcall EvtGetObjectArraySize(ptr ptr)
+@ stdcall EvtGetPublisherMetadataProperty(ptr long long long ptr ptr)
+@ stdcall EvtGetQueryInfo(ptr long long ptr ptr)
 @ stdcall EvtIntAssertConfig(ptr wstr long)
 @ stub EvtIntCreateBinXMLFromCustomXML
 @ stub EvtIntCreateLocalLogfile
@@ -27,11 +27,11 @@
 @ stub EvtIntWriteXmlEventToLocalLogfile
 @ stdcall EvtNext(ptr long ptr long long ptr)
 @ stdcall EvtNextChannelPath(ptr long ptr ptr)
-@ stub EvtNextEventMetadata
+@ stdcall EvtNextEventMetadata(ptr long)
 @ stdcall EvtNextPublisherId(ptr long ptr ptr)
 @ stdcall EvtOpenChannelConfig(ptr wstr long)
 @ stdcall EvtOpenChannelEnum(ptr long)
-@ stub EvtOpenEventMetadataEnum
+@ stdcall EvtOpenEventMetadataEnum(ptr long)
 @ stdcall EvtOpenLog(ptr wstr long)
 @ stdcall EvtOpenPublisherEnum(ptr long)
 @ stdcall EvtOpenPublisherMetadata(ptr wstr wstr long long)
@@ -39,8 +39,8 @@
 @ stdcall EvtQuery(ptr wstr wstr long)
 @ stdcall EvtRender(ptr ptr long long ptr ptr ptr)
 @ stdcall EvtSaveChannelConfig(ptr long)
-@ stub EvtSeek
+@ stdcall EvtSeek(ptr int64 ptr long long)
 @ stdcall EvtSetChannelConfigProperty(ptr long long ptr)
 @ stub EvtSetObjectArrayProperty
 @ stdcall EvtSubscribe(ptr ptr wstr wstr ptr ptr ptr long)
-@ stub EvtUpdateBookmark
+@ stdcall EvtUpdateBookmark(ptr ptr)

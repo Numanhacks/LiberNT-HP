@@ -1195,3 +1195,296 @@ BOOL WINAPI EvtRender(EVT_HANDLE context, EVT_HANDLE fragment, DWORD flags, DWOR
     SetLastError(ERROR_INVALID_PARAMETER);
     return FALSE;
 }
+
+BOOL WINAPI EvtCancel(EVT_HANDLE object)
+{
+    UNREFERENCED_PARAMETER(object);
+    return TRUE;
+}
+
+DWORD WINAPI EvtGetExtendedStatus(DWORD buffer_size, WCHAR *buffer, DWORD *buffer_used)
+{
+    if (!buffer_used)
+        return ERROR_INVALID_PARAMETER;
+    *buffer_used = 1;
+    if (buffer_size < 1 || !buffer)
+        return ERROR_INSUFFICIENT_BUFFER;
+    buffer[0] = 0;
+    return ERROR_SUCCESS;
+}
+
+BOOL WINAPI EvtGetQueryInfo(EVT_HANDLE query, EVT_QUERY_PROPERTY_ID property_id, DWORD buffer_size,
+                            PEVT_VARIANT buffer, DWORD *buffer_used)
+{
+    struct evt_object *q = evt_from_handle(query, EVT_HANDLE_QUERY);
+
+    if (!q || !buffer_used)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+
+    if (property_id == EvtQueryStatuses)
+    {
+        DWORD needed = sizeof(EVT_VARIANT) + sizeof(UINT32);
+        *buffer_used = needed;
+        if (buffer_size < needed || !buffer)
+        {
+            SetLastError(ERROR_INSUFFICIENT_BUFFER);
+            return FALSE;
+        }
+        memset(buffer, 0, needed);
+        buffer->Type = EvtVarTypeUInt32 | EVT_VARIANT_TYPE_ARRAY;
+        buffer->Count = 1;
+        buffer->UInt32Arr = (UINT32 *)(buffer + 1);
+        buffer->UInt32Arr[0] = ERROR_SUCCESS;
+        return TRUE;
+    }
+
+    if (property_id == EvtQueryNames)
+    {
+        SIZE_T name_bytes = (wcslen(q->name) + 1) * sizeof(WCHAR);
+        DWORD needed = (DWORD)(sizeof(EVT_VARIANT) + sizeof(LPCWSTR) + name_bytes);
+        WCHAR *str_dst;
+        *buffer_used = needed;
+        if (buffer_size < needed || !buffer)
+        {
+            SetLastError(ERROR_INSUFFICIENT_BUFFER);
+            return FALSE;
+        }
+        memset(buffer, 0, sizeof(EVT_VARIANT));
+        buffer->Type = EvtVarTypeString | EVT_VARIANT_TYPE_ARRAY;
+        buffer->Count = 1;
+        buffer->StringArr = (LPWSTR *)(buffer + 1);
+        str_dst = (WCHAR *)(buffer->StringArr + 1);
+        memcpy(str_dst, q->name, name_bytes);
+        buffer->StringArr[0] = str_dst;
+        return TRUE;
+    }
+
+    SetLastError(ERROR_INVALID_PARAMETER);
+    return FALSE;
+}
+
+BOOL WINAPI EvtGetEventInfo(EVT_HANDLE event, EVT_EVENT_PROPERTY_ID property_id, DWORD buffer_size,
+                            PEVT_VARIANT buffer, DWORD *buffer_used)
+{
+    UNREFERENCED_PARAMETER(event);
+    UNREFERENCED_PARAMETER(property_id);
+
+    if (!buffer_used)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    *buffer_used = sizeof(EVT_VARIANT);
+    if (buffer_size < sizeof(EVT_VARIANT) || !buffer)
+    {
+        SetLastError(ERROR_INSUFFICIENT_BUFFER);
+        return FALSE;
+    }
+    memset(buffer, 0, sizeof(*buffer));
+    buffer->Type = EvtVarTypeNull;
+    return TRUE;
+}
+
+BOOL WINAPI EvtGetPublisherMetadataProperty(EVT_HANDLE publisher_metadata,
+                                            EVT_PUBLISHER_METADATA_PROPERTY_ID property_id,
+                                            DWORD flags, DWORD buffer_size,
+                                            PEVT_VARIANT buffer, DWORD *buffer_used)
+{
+    UNREFERENCED_PARAMETER(publisher_metadata);
+    UNREFERENCED_PARAMETER(property_id);
+    UNREFERENCED_PARAMETER(flags);
+
+    if (!buffer_used)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    *buffer_used = sizeof(EVT_VARIANT);
+    if (buffer_size < sizeof(EVT_VARIANT) || !buffer)
+    {
+        SetLastError(ERROR_INSUFFICIENT_BUFFER);
+        return FALSE;
+    }
+    memset(buffer, 0, sizeof(*buffer));
+    buffer->Type = EvtVarTypeNull;
+    return TRUE;
+}
+
+BOOL WINAPI EvtGetObjectArraySize(EVT_OBJECT_ARRAY_PROPERTY_HANDLE object_array, DWORD *size)
+{
+    UNREFERENCED_PARAMETER(object_array);
+    if (!size)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    *size = 0;
+    return TRUE;
+}
+
+BOOL WINAPI EvtGetObjectArrayProperty(EVT_OBJECT_ARRAY_PROPERTY_HANDLE object_array, DWORD property_id,
+                                      DWORD array_index, DWORD flags, DWORD buffer_size,
+                                      PEVT_VARIANT buffer, DWORD *buffer_used)
+{
+    UNREFERENCED_PARAMETER(object_array);
+    UNREFERENCED_PARAMETER(property_id);
+    UNREFERENCED_PARAMETER(array_index);
+    UNREFERENCED_PARAMETER(flags);
+    UNREFERENCED_PARAMETER(buffer_size);
+    UNREFERENCED_PARAMETER(buffer);
+    if (buffer_used)
+        *buffer_used = 0;
+    SetLastError(ERROR_NO_MORE_ITEMS);
+    return FALSE;
+}
+
+EVT_HANDLE WINAPI EvtOpenEventMetadataEnum(EVT_HANDLE publisher_metadata, DWORD flags)
+{
+    UNREFERENCED_PARAMETER(publisher_metadata);
+    UNREFERENCED_PARAMETER(flags);
+    return (EVT_HANDLE)evt_alloc(EVT_HANDLE_PUBLISHER_META);
+}
+
+EVT_HANDLE WINAPI EvtNextEventMetadata(EVT_HANDLE event_metadata_enum, DWORD flags)
+{
+    UNREFERENCED_PARAMETER(event_metadata_enum);
+    UNREFERENCED_PARAMETER(flags);
+    SetLastError(ERROR_NO_MORE_ITEMS);
+    return NULL;
+}
+
+BOOL WINAPI EvtGetEventMetadataProperty(EVT_HANDLE event_metadata, EVT_EVENT_METADATA_PROPERTY_ID property_id,
+                                        DWORD flags, DWORD buffer_size,
+                                        PEVT_VARIANT buffer, DWORD *buffer_used)
+{
+    UNREFERENCED_PARAMETER(event_metadata);
+    UNREFERENCED_PARAMETER(property_id);
+    UNREFERENCED_PARAMETER(flags);
+    if (!buffer_used)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    *buffer_used = sizeof(EVT_VARIANT);
+    if (buffer_size < sizeof(EVT_VARIANT) || !buffer)
+    {
+        SetLastError(ERROR_INSUFFICIENT_BUFFER);
+        return FALSE;
+    }
+    memset(buffer, 0, sizeof(*buffer));
+    buffer->Type = EvtVarTypeNull;
+    return TRUE;
+}
+
+BOOL WINAPI EvtFormatMessage(EVT_HANDLE publisher_metadata, EVT_HANDLE event, DWORD message_id,
+                             DWORD value_count, PEVT_VARIANT values, DWORD flags,
+                             DWORD buffer_size, WCHAR *buffer, DWORD *buffer_used)
+{
+    struct evt_object *ev = evt_from_handle(event, EVT_HANDLE_EVENT);
+    const WCHAR *text = NULL;
+    WCHAR msg_buf[1024];
+    DWORD needed;
+
+    UNREFERENCED_PARAMETER(publisher_metadata);
+    UNREFERENCED_PARAMETER(message_id);
+    UNREFERENCED_PARAMETER(value_count);
+    UNREFERENCED_PARAMETER(values);
+
+    if (!buffer_used)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+
+    if (ev && ev->record)
+    {
+        if (flags == EvtFormatMessageLevel)
+        {
+            switch (evt_level_from_type(ev->record->EventType))
+            {
+            case 2: text = L"Error"; break;
+            case 3: text = L"Warning"; break;
+            default: text = L"Information"; break;
+            }
+        }
+        else if (flags == EvtFormatMessageEvent)
+        {
+            if (ev->record->NumStrings > 0 && ev->record->StringOffset < ev->record_size)
+            {
+                const WCHAR *s = (const WCHAR *)((const BYTE *)ev->record + ev->record->StringOffset);
+                const WCHAR *end = (const WCHAR *)((const BYTE *)ev->record + ev->record_size);
+                SIZE_T pos = 0;
+                WORD i;
+                msg_buf[0] = 0;
+                for (i = 0; i < ev->record->NumStrings && s < end; ++i)
+                {
+                    SIZE_T slen = wcsnlen(s, (SIZE_T)(end - s));
+                    if (i > 0 && pos + 1 < ARRAY_SIZE(msg_buf))
+                        msg_buf[pos++] = L' ';
+                    if (pos + slen >= ARRAY_SIZE(msg_buf))
+                        slen = ARRAY_SIZE(msg_buf) - 1 - pos;
+                    memcpy(msg_buf + pos, s, slen * sizeof(WCHAR));
+                    pos += slen;
+                    msg_buf[pos] = 0;
+                    s += wcsnlen(s, (SIZE_T)(end - s)) + 1;
+                }
+                text = msg_buf;
+            }
+            else
+            {
+                const WCHAR *prov, *comp;
+                evt_record_strings(ev->record, ev->record_size, &prov, &comp);
+                _snwprintf(msg_buf, ARRAY_SIZE(msg_buf), L"%ls event %u",
+                           prov[0] ? prov : L"EventLog", (unsigned)(ev->record->EventID & 0xFFFF));
+                msg_buf[ARRAY_SIZE(msg_buf) - 1] = 0;
+                text = msg_buf;
+            }
+        }
+        else if (flags == EvtFormatMessageChannel)
+        {
+            text = ev->name;
+        }
+        else if (flags == EvtFormatMessageProvider)
+        {
+            const WCHAR *prov, *comp;
+            evt_record_strings(ev->record, ev->record_size, &prov, &comp);
+            text = prov;
+        }
+    }
+
+    if (!text)
+    {
+        SetLastError(ERROR_EVT_MESSAGE_NOT_FOUND);
+        return FALSE;
+    }
+
+    needed = (DWORD)(wcslen(text) + 1);
+    *buffer_used = needed;
+    if (buffer_size < needed || !buffer)
+    {
+        SetLastError(ERROR_INSUFFICIENT_BUFFER);
+        return FALSE;
+    }
+    memcpy(buffer, text, needed * sizeof(WCHAR));
+    return TRUE;
+}
+
+BOOL WINAPI EvtSeek(EVT_HANDLE result_set, LONGLONG position, EVT_HANDLE bookmark, DWORD timeout, DWORD flags)
+{
+    UNREFERENCED_PARAMETER(result_set);
+    UNREFERENCED_PARAMETER(position);
+    UNREFERENCED_PARAMETER(bookmark);
+    UNREFERENCED_PARAMETER(timeout);
+    UNREFERENCED_PARAMETER(flags);
+    return TRUE;
+}
+
+BOOL WINAPI EvtUpdateBookmark(EVT_HANDLE bookmark, EVT_HANDLE event)
+{
+    UNREFERENCED_PARAMETER(bookmark);
+    UNREFERENCED_PARAMETER(event);
+    return TRUE;
+}
