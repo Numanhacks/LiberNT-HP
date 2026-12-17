@@ -1099,6 +1099,23 @@ WSHIoctl(
                                         OutputBufferLength,
                                         NumberOfBytesReturned);
     }
+    else if (IoControlCode == SIO_TCP_INITIAL_RTO)
+    {
+        const TCP_INITIAL_RTO_PARAMETERS *Params;
+
+        if (Context->Protocol != IPPROTO_TCP && Context->SocketType != SOCK_STREAM)
+            return WSAEOPNOTSUPP;
+        if (!InputBuffer || InputBufferLength < sizeof(*Params))
+            return WSAEFAULT;
+
+        Params = (const TCP_INITIAL_RTO_PARAMETERS *)InputBuffer;
+        Context->InitialRtt = Params->Rtt;
+        Context->MaxSynRetransmissions = Params->MaxSynRetransmissions;
+        Context->InitialRtoSet = TRUE;
+        if (NumberOfBytesReturned)
+            *NumberOfBytesReturned = 0;
+        return NO_ERROR;
+    }
     else if (IoControlCode == SIO_KEEPALIVE_VALS || IoControlCode == SIO_UDP_CONNRESET)
     {
         ULONG ReportReset = 0;

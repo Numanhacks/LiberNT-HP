@@ -71,6 +71,9 @@ typedef struct _SOCKET_CONTEXT {
     BOOLEAN HeaderIncl;
     BOOL V6Only;
     HANDLE MembershipHandle;
+    BOOLEAN InitialRtoSet;
+    USHORT InitialRtt;
+    UCHAR MaxSynRetransmissions;
 } SOCKET_CONTEXT, *PSOCKET_CONTEXT;
 
 INT
