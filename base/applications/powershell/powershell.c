@@ -91,6 +91,20 @@ wmain(void)
         SetEnvironmentVariableW(L"POWERSHELL_TELEMETRY_OPTOUT", L"1");
     }
 
+    /* The OS icu.dll lacks the ICU API .NET needs at startup; use invariant globalization unless configured. */
+    if (GetEnvironmentVariableW(L"DOTNET_SYSTEM_GLOBALIZATION_INVARIANT", NULL, 0) == 0 &&
+        GetLastError() == ERROR_ENVVAR_NOT_FOUND)
+    {
+        SetEnvironmentVariableW(L"DOTNET_SYSTEM_GLOBALIZATION_INVARIANT", L"1");
+    }
+
+    /* No network: skip the startup update check, which otherwise waits on the network. */
+    if (GetEnvironmentVariableW(L"POWERSHELL_UPDATECHECK", NULL, 0) == 0 &&
+        GetLastError() == ERROR_ENVVAR_NOT_FOUND)
+    {
+        SetEnvironmentVariableW(L"POWERSHELL_UPDATECHECK", L"Off");
+    }
+
     RawCmdLine = GetCommandLineW();
     Args = SkipProgramName(RawCmdLine);
 

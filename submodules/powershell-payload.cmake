@@ -61,6 +61,17 @@ if(NOT _ps_extracted_hash STREQUAL _ps_hash OR NOT EXISTS "${_ps_extract}/pwsh.e
     file(WRITE "${_ps_stamp}" "${_ps_hash}")
 endif()
 
+# LiberNT's icu.dll only implements the converter (ucnv) subset, but the .NET runtime needs the full
+# ICU API at startup ("Cannot get symbol u_getVersion from libicuuc", error 127). Run PowerShell in
+# .NET invariant globalization mode so it starts on every machine, with or without a network.
+file(READ "${_ps_extract}/pwsh.runtimeconfig.json" _ps_rtcfg)
+if(NOT _ps_rtcfg MATCHES "System.Globalization.Invariant")
+    string(REPLACE "\"configProperties\": {"
+           "\"configProperties\": {\n      \"System.Globalization.Invariant\": true,"
+           _ps_rtcfg "${_ps_rtcfg}")
+    file(WRITE "${_ps_extract}/pwsh.runtimeconfig.json" "${_ps_rtcfg}")
+endif()
+
 # Hardened default configuration: RemoteSigned execution policy + telemetry off
 set(_ps_config "${_ps_dir}/powershell.config.json")
 file(WRITE "${_ps_config}"
