@@ -251,6 +251,97 @@ void AddTrackedEntry(std::vector<std::wstring> &entries, const std::wstring &pat
         entries.push_back(path);
 }
 
+bool FindXmlAttr(const std::string &xml, std::size_t from, const char *attr, std::string &value, std::size_t &nextPos)
+{
+    const std::string needle = std::string(attr) + "=\"";
+    const std::size_t pos = xml.find(needle, from);
+    if (pos == std::string::npos)
+        return false;
+    const std::size_t start = pos + needle.size();
+    const std::size_t end = xml.find('"', start);
+    if (end == std::string::npos)
+        return false;
+    value = xml.substr(start, end - start);
+    nextPos = end + 1;
+    return true;
+}
+
+void DiscoverAppxLinks(const std::wstring &installDirectory, const InstallerEntry &installer,
+                       std::vector<PortableLink> &links)
+{
+    const std::wstring manifestPath = JoinPath(installDirectory, L"AppxManifest.xml");
+    HANDLE file = CreateFileW(manifestPath.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file != INVALID_HANDLE_VALUE)
+    {
+        LARGE_INTEGER size{};
+        if (GetFileSizeEx(file, &size) && size.QuadPart > 0 && size.QuadPart <= 4 * 1024 * 1024)
+        {
+            std::string xml(static_cast<std::size_t>(size.QuadPart), '\0');
+            DWORD read = 0;
+            if (ReadFile(file, &xml[0], static_cast<DWORD>(xml.size()), &read, nullptr) && read > 0)
+            {
+                xml.resize(read);
+                std::string alias;
+                std::size_t aliasPos = 0;
+                FindXmlAttr(xml, 0, "Alias", alias, aliasPos);
+
+                std::size_t pos = 0;
+                std::string exe;
+                while (FindXmlAttr(xml, pos, "Executable", exe, pos))
+                {
+                    const std::wstring relative = RelativeNestedPath(exe);
+                    if (relative.empty())
+                        continue;
+                    const std::wstring target = JoinPath(installDirectory, relative);
+                    if (GetFileAttributesW(target.c_str()) == INVALID_FILE_ATTRIBUTES)
+                        continue;
+                    PortableLink link;
+                    link.target = target;
+                    if (!alias.empty())
+                    {
+                        link.alias = WithExecutableExtension(WideFromUtf8(alias));
+                        alias.clear();
+                    }
+                    else if (!installer.commands.empty() && links.empty())
+                    {
+                        link.alias = WithExecutableExtension(WideFromUtf8(installer.commands[0]));
+                    }
+                    else
+                    {
+                        link.alias = WithExecutableExtension(FileNamePart(relative));
+                    }
+                    links.push_back(link);
+                }
+            }
+        }
+        CloseHandle(file);
+    }
+
+    if (!links.empty())
+        return;
+
+    WIN32_FIND_DATAW findData{};
+    HANDLE find = FindFirstFileW(JoinPath(installDirectory, L"*.exe").c_str(), &findData);
+    if (find != INVALID_HANDLE_VALUE)
+    {
+        do
+        {
+            if (!(findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+            {
+                PortableLink link;
+                link.target = JoinPath(installDirectory, findData.cFileName);
+                link.alias = WithExecutableExtension(!installer.commands.empty() && links.empty()
+                                                         ? WideFromUtf8(installer.commands[0])
+                                                         : std::wstring(findData.cFileName));
+                links.push_back(link);
+                break;
+            }
+        } while (FindNextFileW(find, &findData));
+        FindClose(find);
+    }
+}
+
 } // namespace
 
 std::string PortableProductCode(const std::string &packageId)
@@ -282,7 +373,8 @@ Status InstallPortable(const PackageRecord &package, const InstallerEntry &insta
     const bool directoryCreated = !directoryExisted || (previousInstalled && previous.installDirectoryCreated);
     std::vector<std::wstring> trackedFiles;
     std::vector<PortableLink> links;
-    if (AsciiEquals(installer.type, "zip"))
+    const bool isMsix = AsciiEquals(installer.type, "msix") || AsciiEquals(installer.type, "appx");
+    if (AsciiEquals(installer.type, "zip") || isMsix)
     {
         const std::wstring staging = installDirectory + L".lntget-new";
         std::printf("Extracting archive...\n");
@@ -308,18 +400,25 @@ Status InstallPortable(const PackageRecord &package, const InstallerEntry &insta
         }
         DeleteDirectoryTree(staging);
         if (!status) return status;
-        for (const NestedInstallerFile &file : installer.nestedFiles)
+        if (isMsix)
         {
-            const std::wstring relative = RelativeNestedPath(file.relativePath);
-            if (relative.empty())
-                return Status::Fail(ERROR_BAD_FORMAT, "the manifest names an invalid portable file: " + file.relativePath);
-            PortableLink link;
-            link.target = JoinPath(installDirectory, relative);
-            link.alias = WithExecutableExtension(file.portableCommandAlias.empty() ? FileNamePart(relative) :
-                                                 WideFromUtf8(file.portableCommandAlias));
-            if (GetFileAttributesW(link.target.c_str()) == INVALID_FILE_ATTRIBUTES)
-                return Status::Fail(ERROR_FILE_NOT_FOUND, "the archive does not contain " + file.relativePath);
-            links.push_back(link);
+            DiscoverAppxLinks(installDirectory, installer, links);
+        }
+        else
+        {
+            for (const NestedInstallerFile &file : installer.nestedFiles)
+            {
+                const std::wstring relative = RelativeNestedPath(file.relativePath);
+                if (relative.empty())
+                    return Status::Fail(ERROR_BAD_FORMAT, "the manifest names an invalid portable file: " + file.relativePath);
+                PortableLink link;
+                link.target = JoinPath(installDirectory, relative);
+                link.alias = WithExecutableExtension(file.portableCommandAlias.empty() ? FileNamePart(relative) :
+                                                     WideFromUtf8(file.portableCommandAlias));
+                if (GetFileAttributesW(link.target.c_str()) == INVALID_FILE_ATTRIBUTES)
+                    return Status::Fail(ERROR_FILE_NOT_FOUND, "the archive does not contain " + file.relativePath);
+                links.push_back(link);
+            }
         }
     }
     else

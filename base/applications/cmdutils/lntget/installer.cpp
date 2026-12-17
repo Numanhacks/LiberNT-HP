@@ -383,10 +383,11 @@ Status InstallerService::Install(const PackageRecord &package, const InstallerEn
         return status;
     }
 
-    if (AsciiEquals(EffectiveInstallerType(installer), "portable"))
+    const std::string effectiveType = EffectiveInstallerType(installer);
+    if (AsciiEquals(effectiveType, "portable") || AsciiEquals(effectiveType, "msix") || AsciiEquals(effectiveType, "appx"))
     {
-        /* FIXME: portable packages always install for the current user; --scope machine is not honored */
-        std::printf("Installing portable package...\n");
+        /* FIXME: portable/msix packages always install for the current user; --scope machine is not honored */
+        std::printf("Installing %s package...\n", effectiveType.c_str());
         const ArpSnapshot before = TakeArpSnapshot();
         status = InstallPortable(package, installer, path, false);
         CloseHandle(lockedInstaller);

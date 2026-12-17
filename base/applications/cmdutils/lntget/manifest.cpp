@@ -196,7 +196,7 @@ Status DependenciesField(const YamlNode &node, InstallerEntry &installer)
         {
             if (!value.IsNull() && !value.IsSequence())
                 return Status::Fail(ERROR_BAD_FORMAT, "manifest field " + member.first + " is not a list");
-            if (member.first == "WindowsFeatures" || member.first == "WindowsLibraries" || member.first == "ExternalDependencies")
+            if (member.first == "WindowsFeatures")
                 installer.hasUnsupportedDependencies = installer.hasUnsupportedDependencies || !value.items.empty();
             continue;
         }
@@ -298,6 +298,7 @@ int TypeRank(const std::string &type)
     if (AsciiEquals(type, "wix") || AsciiEquals(type, "msi")) return 0;
     if (AsciiEquals(type, "inno") || AsciiEquals(type, "nullsoft") || AsciiEquals(type, "burn")) return 1;
     if (AsciiEquals(type, "exe") || AsciiEquals(type, "portable")) return 2;
+    if (AsciiEquals(type, "msix") || AsciiEquals(type, "appx")) return 3;
     return -1;
 }
 
@@ -329,11 +330,14 @@ bool HasNonInteractiveArguments(const InstallerEntry &installer, InstallMode mod
 {
     const std::string type = EffectiveInstallerType(installer);
     if (AsciiEquals(type, "msi") || AsciiEquals(type, "wix") || AsciiEquals(type, "inno") ||
-        AsciiEquals(type, "nullsoft") || AsciiEquals(type, "burn") || AsciiEquals(type, "portable"))
+        AsciiEquals(type, "nullsoft") || AsciiEquals(type, "burn") || AsciiEquals(type, "portable") ||
+        AsciiEquals(type, "msix") || AsciiEquals(type, "appx"))
         return true;
     if (mode == InstallMode::Silent)
         return !installer.switches.silent.empty();
-    return !installer.switches.silentWithProgress.empty() || !installer.switches.silent.empty();
+    /* Default SilentWithProgress mode falls back to running exe installers directly
+     * when the manifest does not declare a silent switch, matching Windows winget. */
+    return true;
 }
 
 bool SupportsMode(const InstallerEntry &installer, InstallMode mode)
