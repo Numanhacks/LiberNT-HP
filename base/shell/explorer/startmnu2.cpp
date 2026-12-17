@@ -955,7 +955,7 @@ class CStartMenu2UserPic :
     public CWindowImpl<CStartMenu2UserPic, CWindow, CStartMenu2PicTraits>
 {
 public:
-    DECLARE_WND_CLASS_EX(L"StartMenu2UserPic", 0, COLOR_WINDOW)
+    DECLARE_WND_CLASS_EX(L"StartMenu2UserPic", 0, -1)
 
     int m_iDpi;
 
@@ -1036,7 +1036,7 @@ class CStartMenu2Flyout :
     public CWindowImpl<CStartMenu2Flyout, CWindow, CStartMenu2Traits>
 {
 public:
-    DECLARE_WND_CLASS_EX(L"StartMenu2Flyout", CS_DROPSHADOW, COLOR_WINDOW)
+    DECLARE_WND_CLASS_EX(L"StartMenu2Flyout", CS_DROPSHADOW, -1)
 
     HWND m_hwndOwner;
     HFONT m_hFont;
@@ -1279,7 +1279,7 @@ class CStartMenu2Wnd :
     public CWindowImpl<CStartMenu2Wnd, CWindow, CStartMenu2Traits>
 {
 public:
-    DECLARE_WND_CLASS_EX(L"StartMenu2", CS_DROPSHADOW, COLOR_WINDOW)
+    DECLARE_WND_CLASS_EX(L"StartMenu2", CS_DROPSHADOW, -1)
 
     struct HOTANIM
     {
@@ -4329,7 +4329,7 @@ public:
     LRESULT OnThemeChanged(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
     {
         RefreshLiquidMaterial();
-        InvalidateRect(NULL, TRUE);
+        InvalidateRect(NULL, FALSE);
         return 0;
     }
 

@@ -522,7 +522,7 @@ VOID CTrayClockWnd::UpdateWnd()
     DropTextShadow();
     if (IsWindowVisible())
     {
-        InvalidateRect(NULL, TRUE);
+        InvalidateRect(NULL, FALSE);
         if (ShellTrayOnWallpaper(m_hWnd))
         {
             HWND hwndRoot = GetAncestor(m_hWnd, GA_ROOT);
@@ -861,7 +861,7 @@ VOID CTrayClockWnd::SetFont(IN HFONT hNewFont, IN BOOL bRedraw)
     LinesMeasured = MeasureLines();
     if (bRedraw)
     {
-        InvalidateRect(NULL, TRUE);
+        InvalidateRect(NULL, FALSE);
     }
 }
 
@@ -940,7 +940,7 @@ LRESULT CTrayClockWnd::OnGetMinimumSize(UINT uMsg, WPARAM wParam, LPARAM lParam,
     {
         m_bModern = bModern;
         UpdateTooltip();
-        InvalidateRect(NULL, TRUE);
+        InvalidateRect(NULL, FALSE);
     }
 
     return (LRESULT) GetMinimumSize(IsHorizontal, (PSIZE) lParam) != 0;

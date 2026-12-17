@@ -1757,7 +1757,7 @@ public:
         return HTTRANSPARENT;
     }
 
-    DECLARE_WND_CLASS_EX(L"PlasmaTaskbarGlass", 0, COLOR_WINDOW)
+    DECLARE_WND_CLASS_EX(L"PlasmaTaskbarGlass", 0, -1)
 
     BEGIN_MSG_MAP(CTrayGlassWindow)
         MESSAGE_HANDLER(WM_ERASEBKGND, OnEraseBackground)
@@ -1856,7 +1856,7 @@ public:
         return HTTRANSPARENT;
     }
 
-    DECLARE_WND_CLASS_EX(L"PlasmaTaskbarScrim", 0, COLOR_WINDOW)
+    DECLARE_WND_CLASS_EX(L"PlasmaTaskbarScrim", 0, -1)
 
     BEGIN_MSG_MAP(CTrayScrimWindow)
         MESSAGE_HANDLER(WM_NCHITTEST, OnNcHitTest)

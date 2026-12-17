@@ -677,7 +677,7 @@ class CTaskPreviewWnd :
     public CTrayFlyoutAnimation
 {
 public:
-    DECLARE_WND_CLASS_EX(L"TrayTaskPreview", CS_DROPSHADOW, COLOR_WINDOW)
+    DECLARE_WND_CLASS_EX(L"TrayTaskPreview", CS_DROPSHADOW, -1)
 
     SM2_FLYOUT_PALETTE m_Pal;
     CAtlArray<TFYCARD> m_Cards;
@@ -1533,7 +1533,7 @@ class CTrayCalendarWnd :
     public CTrayFlyoutAnimation
 {
 public:
-    DECLARE_WND_CLASS_EX(L"TrayCalendar", CS_DROPSHADOW, COLOR_WINDOW)
+    DECLARE_WND_CLASS_EX(L"TrayCalendar", CS_DROPSHADOW, -1)
 
     SM2_FLYOUT_PALETTE m_Pal;
     HFONT m_hFontTime;
@@ -4544,7 +4544,7 @@ class CTrayOsdWnd :
     public CTrayFlyoutAnimation
 {
 public:
-    DECLARE_WND_CLASS_EX(L"TrayOsdFlyout", CS_DROPSHADOW, COLOR_WINDOW)
+    DECLARE_WND_CLASS_EX(L"TrayOsdFlyout", CS_DROPSHADOW, -1)
 
     SM2_FLYOUT_PALETTE m_Pal;
     HFONT m_hFont;
@@ -5061,7 +5061,7 @@ class CTrayShotWnd :
     public CTrayFlyoutAnimation
 {
 public:
-    DECLARE_WND_CLASS_EX(L"TrayScreenshotFlyout", CS_DROPSHADOW, COLOR_WINDOW)
+    DECLARE_WND_CLASS_EX(L"TrayScreenshotFlyout", CS_DROPSHADOW, -1)
 
     SM2_FLYOUT_PALETTE m_Pal;
     HFONT m_hFont;
@@ -5831,7 +5831,7 @@ class CTrayVolumeWnd :
     public CTrayFlyoutAnimation
 {
 public:
-    DECLARE_WND_CLASS_EX(L"TrayVolumeFlyout", CS_DROPSHADOW, COLOR_WINDOW)
+    DECLARE_WND_CLASS_EX(L"TrayVolumeFlyout", CS_DROPSHADOW, -1)
 
     SM2_FLYOUT_PALETTE m_Pal;
     TFYVOLUME m_Fallback;
@@ -6607,7 +6607,7 @@ class CVolumeMixerWnd :
     public CTrayFlyoutAnimation
 {
 public:
-    DECLARE_WND_CLASS_EX(L"ROSVolumeMixer", CS_DROPSHADOW, COLOR_WINDOW)
+    DECLARE_WND_CLASS_EX(L"ROSVolumeMixer", CS_DROPSHADOW, -1)
 
     SM2_FLYOUT_PALETTE m_Pal;
     CComPtr<IMMDeviceEnumerator> m_pEnum;
@@ -8117,7 +8117,7 @@ class CTrayNetworkWnd :
     public CTrayFlyoutAnimation
 {
 public:
-    DECLARE_WND_CLASS_EX(L"TrayNetworkFlyout", CS_DROPSHADOW, COLOR_WINDOW)
+    DECLARE_WND_CLASS_EX(L"TrayNetworkFlyout", CS_DROPSHADOW, -1)
 
     SM2_FLYOUT_PALETTE m_Pal;
     CAtlArray<TFYNETROW> m_Rows;
@@ -10346,7 +10346,7 @@ class CTrayPowerWnd :
     public CTrayFlyoutAnimation
 {
 public:
-    DECLARE_WND_CLASS_EX(L"TrayPowerFlyout", CS_DROPSHADOW, COLOR_WINDOW)
+    DECLARE_WND_CLASS_EX(L"TrayPowerFlyout", CS_DROPSHADOW, -1)
 
     SM2_FLYOUT_PALETTE m_Pal;
     HFONT m_hFontHeader;
@@ -10808,7 +10808,7 @@ class CTrayOverflowWnd :
     public CTrayFlyoutAnimation
 {
 public:
-    DECLARE_WND_CLASS_EX(L"TrayOverflowFlyout", CS_DROPSHADOW | CS_DBLCLKS, COLOR_WINDOW)
+    DECLARE_WND_CLASS_EX(L"TrayOverflowFlyout", CS_DROPSHADOW | CS_DBLCLKS, -1)
 
     SM2_FLYOUT_PALETTE m_Pal;
     HWND m_hwndOwner;
@@ -11847,7 +11847,7 @@ class CTrayQuickSettingsWnd :
     public CTrayFlyoutAnimation
 {
 public:
-    DECLARE_WND_CLASS_EX(L"TrayQuickSettingsFlyout", CS_DROPSHADOW, COLOR_WINDOW)
+    DECLARE_WND_CLASS_EX(L"TrayQuickSettingsFlyout", CS_DROPSHADOW, -1)
 
     SM2_FLYOUT_PALETTE m_Pal;
     HWND m_hwndOwner;
@@ -13792,7 +13792,7 @@ class CTrayBluetoothWnd :
     public CTrayFlyoutAnimation
 {
 public:
-    DECLARE_WND_CLASS_EX(L"TrayBluetoothFlyout", CS_DROPSHADOW, COLOR_WINDOW)
+    DECLARE_WND_CLASS_EX(L"TrayBluetoothFlyout", CS_DROPSHADOW, -1)
 
     SM2_FLYOUT_PALETTE m_Pal;
     HFONT m_hFontHeader;
@@ -14185,7 +14185,7 @@ class CTrayMediaCardWnd :
     public CTrayFlyoutAnimation
 {
 public:
-    DECLARE_WND_CLASS_EX(L"TrayMediaFlyout", CS_DROPSHADOW, COLOR_WINDOW)
+    DECLARE_WND_CLASS_EX(L"TrayMediaFlyout", CS_DROPSHADOW, -1)
 
     SM2_FLYOUT_PALETTE m_Pal;
     HFONT m_hFontApp;
@@ -14495,7 +14495,7 @@ class CTrayNotifCenterWnd :
     public CTrayFlyoutAnimation
 {
 public:
-    DECLARE_WND_CLASS_EX(L"TrayNotificationCenter", CS_DROPSHADOW, COLOR_WINDOW)
+    DECLARE_WND_CLASS_EX(L"TrayNotificationCenter", CS_DROPSHADOW, -1)
 
     SM2_FLYOUT_PALETTE m_Pal;
     HWND m_hwndCalendar;

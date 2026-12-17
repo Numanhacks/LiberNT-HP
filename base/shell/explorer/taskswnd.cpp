@@ -1664,7 +1664,7 @@ public:
         if (!m_bAnimTimer)
             m_bAnimTimer = SetTimer(TIMER_ID_BUTTON_ANIM, BUTTON_ANIM_INTERVAL, NULL) != 0;
         AddAnimBounds();
-        m_TaskBar.InvalidateRect(IsRectEmpty(&m_rcAnimBounds) ? NULL : &m_rcAnimBounds, TRUE);
+        m_TaskBar.InvalidateRect(IsRectEmpty(&m_rcAnimBounds) ? NULL : &m_rcAnimBounds, FALSE);
     }
 
     VOID AddAnimBounds()
@@ -1696,7 +1696,7 @@ public:
 
         if (Index < 0 || !m_TaskBar.GetItemRect(Index, &rc) || !GetDragOffset(&pt))
         {
-            m_TaskBar.InvalidateRect(NULL, TRUE);
+            m_TaskBar.InvalidateRect(NULL, FALSE);
             return;
         }
         OffsetRect(&rc, pt.x, pt.y);
@@ -5045,7 +5045,7 @@ public:
                     m_bAnimTimer = FALSE;
                     SetRectEmpty(&m_rcAnimBounds);
                 }
-                m_TaskBar.InvalidateRect(IsRectEmpty(&rcAnim) ? NULL : &rcAnim, TRUE);
+                m_TaskBar.InvalidateRect(IsRectEmpty(&rcAnim) ? NULL : &rcAnim, FALSE);
                 break;
             }
 
@@ -5133,7 +5133,7 @@ public:
         m_DropIndex = Index;
         if (bAnimate)
             AnimateButtonPositions();
-        m_TaskBar.InvalidateRect(NULL, TRUE);
+        m_TaskBar.InvalidateRect(NULL, FALSE);
     }
 
     static BOOL GetDropPinPath(IN IDataObject *pDataObj, OUT CStringW &Path)
