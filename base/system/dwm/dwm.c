@@ -1653,7 +1653,20 @@ DwmComposeLoop(HANDLE hStopEvent)
                         BOOL foundPrev = FALSE;
 
                         if (wins[i].DxGlobalShare == 0 || wins[i].DxUpdateId == 0)
+                        {
+                            /* A non-DX window also has content damage this frame: splitting
+                             * into DX rectangles alone could drop its dirty box if it lies
+                             * inside splitUnion. */
+                            if (wins[i].Damaged)
+                                splitExact = FALSE;
                             continue;
+                        }
+                        if (wins[i].BaseUpdateId != 0 &&
+                            wins[i].BaseDirtyRect.right > wins[i].BaseDirtyRect.left &&
+                            wins[i].BaseDirtyRect.bottom > wins[i].BaseDirtyRect.top)
+                        {
+                            splitExact = FALSE;
+                        }
                         for (k = 0; k < s_dxSeenCount; ++k)
                         {
                             if (s_dxSeen[k].SurfaceId == wins[i].SurfaceId)
@@ -1664,11 +1677,32 @@ DwmComposeLoop(HANDLE hStopEvent)
                                 break;
                             }
                         }
-                        if (!foundPrev && s_dxSeenCount < ARRAYSIZE(s_dxSeen))
+                        if (!foundPrev)
                         {
-                            s_dxSeen[s_dxSeenCount].SurfaceId = wins[i].SurfaceId;
-                            s_dxSeen[s_dxSeenCount].UpdateId = wins[i].DxUpdateId;
-                            ++s_dxSeenCount;
+                            if (s_dxSeenCount >= ARRAYSIZE(s_dxSeen))
+                            {
+                                /* Evict entries for windows no longer present. */
+                                ULONG dst = 0;
+                                for (k = 0; k < s_dxSeenCount; ++k)
+                                {
+                                    ULONG j;
+                                    for (j = 0; j < hdr->Count; ++j)
+                                    {
+                                        if (wins[j].SurfaceId == s_dxSeen[k].SurfaceId)
+                                        {
+                                            s_dxSeen[dst++] = s_dxSeen[k];
+                                            break;
+                                        }
+                                    }
+                                }
+                                s_dxSeenCount = dst;
+                            }
+                            if (s_dxSeenCount < ARRAYSIZE(s_dxSeen))
+                            {
+                                s_dxSeen[s_dxSeenCount].SurfaceId = wins[i].SurfaceId;
+                                s_dxSeen[s_dxSeenCount].UpdateId = wins[i].DxUpdateId;
+                                ++s_dxSeenCount;
+                            }
                         }
                         if (!foundPrev || prevId != wins[i].DxUpdateId)
                         {

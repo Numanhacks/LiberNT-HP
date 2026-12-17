@@ -707,10 +707,17 @@ DwmChromeRenderExtendedButtons(const DWM_WIN *Window, LONG OriginX, LONG OriginY
         return TRUE;
 
     BOOL NoRedirection = (Window->ChromeFlags & DWM_CHROME_NO_REDIRECTION) != 0;
+    LONG CaptionHeight = DwmChromeCaptionHeight(Window);
     BOOL HasDwmCaption = ((Window->ChromeFlags & (DWM_CHROME_NO_REDIRECTION | DWM_CHROME_DWM_CAPTION)) != 0) &&
                          (Window->ChromeFlags & DWM_CHROME_HAS_CAPTION) != 0 &&
-                         DwmChromeCaptionHeight(Window) > 0;
+                         CaptionHeight > 0;
+    /* Frameless / custom-titlebar apps (Steam, Electron, Discord, Rust GPUI)
+     * collapse the top NC area via WM_NCCALCSIZE and often pass a 1px shadow
+     * margin to DwmExtendFrameIntoClientArea or use WS_EX_NOREDIRECTIONBITMAP.
+     * Only draw system caption buttons when the window has a real caption or
+     * extends the top frame into the client area. */
     BOOL HasExtendedButtons = !HasDwmCaption &&
+                              (CaptionHeight > 0 || Window->BackdropNcExtend > 1) &&
                               ((Window->LayerFlags & DWM_WINDOW_FRAME_ALPHA) != 0 ||
                                (NoRedirection && (Window->CaptionState & DWM_CAPTION_STATE_VALID) != 0));
     if (!HasExtendedButtons)
