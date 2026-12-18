@@ -1907,7 +1907,6 @@ UserChangeDisplayTopology(
     _In_opt_ PUNICODE_STRING pustrDevice,
     _Inout_ PDEVMODEW pdm,
     _In_ DWORD flags,
-    _In_ BOOL bFromRegistry,
     _Out_ PLONG plResult)
 {
     PGRAPHICS_DEVICE pGraphicsDevice;
