@@ -4185,7 +4185,7 @@ DxgkGpuVaReserve(
         {
             ExReleaseFastMutex(&Process->GpuVaLock);
             GpuVaFreeRange(Range);
-            DPRINT1("DxgkGpuVaReserve: conflict at 0x%I64x\n", ActualAddress);
+            DPRINT("DxgkGpuVaReserve: conflict at 0x%I64x\n", ActualAddress);
             return STATUS_CONFLICTING_ADDRESSES;
         }
     }

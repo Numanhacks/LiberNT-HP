@@ -16,6 +16,7 @@ DefaultDestDir = 12
 
 [LiberNT]
 %GenBtn.DeviceDesc% = GenBtn_Inst,ACPI\ACPI0011
+%GenBtn.DeviceDesc% = GenBtn_Inst,ACPI\MSHW0040
 
 [GenBtn_Inst.NT]
 CopyFiles = GenBtn_CopyFiles

@@ -93,21 +93,6 @@ CopyField(
 
 static
 ULONG
-CopyFieldTrimmed(
-    IN PUCHAR Name,
-    IN PCHAR Buffer,
-    IN ULONG MaxLength)
-{
-    ULONG First, Last;
-
-    for (First = 0; First < MaxLength && Name[First] == ' '; First++);
-    for (Last = MaxLength; Last > First && Name[Last - 1] == ' '; Last--);
-
-    return CopyField(&Name[First], Buffer, Last - First);
-}
-
-static
-ULONG
 CopyFieldTruncate(
     IN PUCHAR Name,
     IN PCHAR Buffer,
@@ -224,11 +209,11 @@ USBSTOR_PdoHandleQueryDeviceId(
     Offset = sprintf(&Buffer[Offset], "USBSTOR\\");
     Offset += sprintf(&Buffer[Offset], "%s", DeviceType);
     Offset += sprintf(&Buffer[Offset], "&Ven_");
-    Offset += CopyFieldTrimmed(InquiryData->VendorId, &Buffer[Offset], 8);
+    Offset += USBSTOR_CopyFieldTrimmed(InquiryData->VendorId, &Buffer[Offset], 8);
     Offset += sprintf(&Buffer[Offset], "&Prod_");
-    Offset += CopyFieldTrimmed(InquiryData->ProductId, &Buffer[Offset], 16);
+    Offset += USBSTOR_CopyFieldTrimmed(InquiryData->ProductId, &Buffer[Offset], 16);
     Offset += sprintf(&Buffer[Offset], "&Rev_");
-    Offset += CopyFieldTrimmed(InquiryData->ProductRevisionLevel, &Buffer[Offset], 4);
+    Offset += USBSTOR_CopyFieldTrimmed(InquiryData->ProductRevisionLevel, &Buffer[Offset], 4);
 
     RtlInitAnsiString(&AnsiString, (PCSZ)Buffer);
 
@@ -977,12 +962,16 @@ USBSTOR_CreatePDO(
 
     if (!NT_SUCCESS(Status))
     {
+        FDODeviceExtension->ChildPDO[LUN] = NULL;
+        IoDeleteDevice(PDO);
         return Status;
     }
 
     if (InquiryData->DeviceType != DIRECT_ACCESS_DEVICE &&
         InquiryData->DeviceType != READ_ONLY_DIRECT_ACCESS_DEVICE)
     {
+        FDODeviceExtension->ChildPDO[LUN] = NULL;
+        IoDeleteDevice(PDO);
         return STATUS_NOT_SUPPORTED;
     }
 

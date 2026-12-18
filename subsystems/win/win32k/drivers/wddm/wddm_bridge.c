@@ -48,6 +48,10 @@
     CTL_CODE(DXGKRNL_DEVICE_TYPE, 0x170, METHOD_BUFFERED, FILE_ANY_ACCESS)
 #define IOCTL_D3DKMT_MAPGPUVIRTUALADDRESS \
     CTL_CODE(DXGKRNL_DEVICE_TYPE, 0x182, METHOD_BUFFERED, FILE_ANY_ACCESS)
+#define IOCTL_D3DKMT_RESERVEGPUVIRTUALADDRESS \
+    CTL_CODE(DXGKRNL_DEVICE_TYPE, 0x183, METHOD_BUFFERED, FILE_ANY_ACCESS)
+#define IOCTL_D3DKMT_OPENADAPTERFROMGDIDISPLAYNAME \
+    CTL_CODE(DXGKRNL_DEVICE_TYPE, 0x111, METHOD_BUFFERED, FILE_ANY_ACCESS)
 #define IOCTL_D3DKMT_CHECKVIDPNEXCLUSIVEOWNERSHIP \
     CTL_CODE(DXGKRNL_DEVICE_TYPE, 0x165, METHOD_BUFFERED, FILE_ANY_ACCESS)
 #define IOCTL_D3DKMT_WAITFORVERTICALBLANKEVENT \
@@ -1067,10 +1071,14 @@ WddmBridgeIsExpectedControlStatus(
         (Status == STATUS_INVALID_PARAMETER ||
          Status == STATUS_OBJECT_NAME_NOT_FOUND))
         return TRUE;
-    /* MapGpuVirtualAddress retries a provisional address after a competing
-     * reservation.  The caller reports a conflict only if retries fail. */
-    if (IoControlCode == IOCTL_D3DKMT_MAPGPUVIRTUALADDRESS &&
+    /* MapGpuVirtualAddress / ReserveGpuVirtualAddress retry a provisional
+     * preferred address after a competing reservation. */
+    if ((IoControlCode == IOCTL_D3DKMT_MAPGPUVIRTUALADDRESS ||
+         IoControlCode == IOCTL_D3DKMT_RESERVEGPUVIRTUALADDRESS) &&
         Status == STATUS_CONFLICTING_ADDRESSES)
+        return TRUE;
+    if (IoControlCode == IOCTL_D3DKMT_OPENADAPTERFROMGDIDISPLAYNAME &&
+        Status == STATUS_NO_SUCH_DEVICE)
         return TRUE;
     /* A driver-private escape fails with the driver's own answer, which its caller handles */
     if (IoControlCode == IOCTL_D3DKMT_ESCAPE)

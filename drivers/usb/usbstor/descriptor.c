@@ -175,38 +175,49 @@ USBSTOR_ScanConfigurationDescriptor(
 
     do
     {
+        if (CurrentDescriptor->bLength == 0)
+        {
+            break;
+        }
+
         if (CurrentDescriptor->bDescriptorType == USB_INTERFACE_DESCRIPTOR_TYPE)
         {
+            PUSB_INTERFACE_DESCRIPTOR Candidate = (PUSB_INTERFACE_DESCRIPTOR)CurrentDescriptor;
+
             if (*OutInterfaceDescriptor)
             {
-                // we only process the first interface descriptor as ms does -> see documentation
+                // we already found the bulk-only interface and collected its endpoints
                 break;
             }
 
-            // store interface descriptor
-            *OutInterfaceDescriptor = (PUSB_INTERFACE_DESCRIPTOR)CurrentDescriptor;
+            if (Candidate->bInterfaceProtocol == USB_PROTOCOL_BULK)
+            {
+                // store bulk-only interface descriptor
+                *OutInterfaceDescriptor = Candidate;
+            }
         }
         else if (CurrentDescriptor->bDescriptorType == USB_ENDPOINT_DESCRIPTOR_TYPE)
         {
-            EndpointDescriptor = (PUSB_ENDPOINT_DESCRIPTOR)CurrentDescriptor;
-
-            ASSERT(*OutInterfaceDescriptor);
-
-            // get endpoint type
-            if ((EndpointDescriptor->bmAttributes & USB_ENDPOINT_TYPE_MASK) == USB_ENDPOINT_TYPE_BULK)
+            if (*OutInterfaceDescriptor)
             {
-                if (USB_ENDPOINT_DIRECTION_IN(EndpointDescriptor->bEndpointAddress))
+                EndpointDescriptor = (PUSB_ENDPOINT_DESCRIPTOR)CurrentDescriptor;
+
+                // get endpoint type
+                if ((EndpointDescriptor->bmAttributes & USB_ENDPOINT_TYPE_MASK) == USB_ENDPOINT_TYPE_BULK)
                 {
-                    *InEndpointDescriptor = EndpointDescriptor;
+                    if (USB_ENDPOINT_DIRECTION_IN(EndpointDescriptor->bEndpointAddress))
+                    {
+                        *InEndpointDescriptor = EndpointDescriptor;
+                    }
+                    else
+                    {
+                        *OutEndpointDescriptor = EndpointDescriptor;
+                    }
                 }
-                else
+                else if ((EndpointDescriptor->bmAttributes & USB_ENDPOINT_TYPE_MASK) == USB_ENDPOINT_TYPE_INTERRUPT)
                 {
-                    *OutEndpointDescriptor = EndpointDescriptor;
+                    UNIMPLEMENTED;
                 }
-            }
-            else if ((EndpointDescriptor->bmAttributes & USB_ENDPOINT_TYPE_MASK) == USB_ENDPOINT_TYPE_INTERRUPT)
-            {
-                UNIMPLEMENTED;
             }
         }
 

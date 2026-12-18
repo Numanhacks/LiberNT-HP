@@ -13,6 +13,7 @@ NETFramework.x64
 Chrome.x64
 Firefox.x64
 Steam.x64
+NodeJS.x64
 GJI.x64
 
 [Apps.arm64]
@@ -26,6 +27,7 @@ VCRedist.x86
 WineMono.arm64
 Chrome.arm64
 Firefox.arm64
+NodeJS.arm64
 GJI.x64
 
 [Apps.riscv64]
@@ -248,3 +250,21 @@ Arguments = "/silent /install"
 Signer = "Google LLC"
 Detect = "%16426%\Google\Google Japanese Input\GoogleIMEJaConverter.exe"
 Languages = 0411
+
+[NodeJS.x64]
+Name = "Node.js v26.15.1 LTS (includes npm)"
+Url = "https://nodejs.org/dist/v26.15.1/node-v26.15.1-x64.msi"
+File = "node-v26.15.1-x64.msi"
+Type = "msi"
+Space = 120
+Sha256 = "23756b66f3818ec4a8eeb205eb7088c9559b126444cb1f63351bbe9dce78ff82"
+Detect = "%16422%\nodejs\node.exe"
+
+[NodeJS.arm64]
+Name = "Node.js v26.15.1 LTS (ARM64, includes npm)"
+Url = "https://nodejs.org/dist/v26.15.1/node-v26.15.1-arm64.msi"
+File = "node-v26.15.1-arm64.msi"
+Type = "msi"
+Space = 120
+Sha256 = "5df57960919add7bec780732e352a1f4414a82a4ca0103935bfaabfa152d7f34"
+Detect = "%16422%\nodejs\node.exe"

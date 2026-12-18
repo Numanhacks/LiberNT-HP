@@ -282,6 +282,8 @@ struct Compositor
     BOOL PixelsPending;
     MissedPublication Missed[DWM_MAX_SURFACES][2];
     Texture Canvas, Backdrop, PointerImage, PointerInvert, EmptyTexture, ShadowTable;
+    BOOL PointerDrawn;
+    RECT PointerRect;
     ID3D11Texture2D *BackBuffer, *Mirror;
     Surface Surfaces[DWM_MAX_WINDOWS * 2];
     ClientSource ClientSources[DWM_MAX_WINDOWS * 2];
@@ -2340,8 +2342,8 @@ BOOL DrawLayer(const DWM_WIN *Window, const BYTE *Pixels, BOOL Client, LONG Orig
         Data.ClientRect[3] = (FLOAT)Interior.bottom;
     }
     SetColor(Data.ColorKey, Window->ColorKey);
-    BOOL Premultiplied = !!(Window->LayerFlags & DWM_WINDOW_PREMULTIPLIED_ALPHA) ||
-        (Client && !!(Window->LayerFlags & DWM_WINDOW_DX_PREMULTIPLIED_ALPHA));
+    BOOL Premultiplied = Client ? !!(Window->LayerFlags & DWM_WINDOW_DX_PREMULTIPLIED_ALPHA) :
+                                  !!(Window->LayerFlags & DWM_WINDOW_PREMULTIPLIED_ALPHA);
     Data.Flags[2] = !Client && (Window->BlurFlags & DWM_BLUR_ENABLE) != 0 ? 1.0f : 0.0f;
     Data.Flags[3] = !!(Window->LayerFlags & DWM_LWA_COLORKEY);
     Data.Extra[2] = Frame ? 1.0f : 0.0f;
@@ -3249,7 +3251,7 @@ OpaqueClientRect(const DWM_WIN *Window, RECT *Rect)
     if (Window->Generation == 0 || Window->BaseUpdateId == 0 ||
         Window->DxGlobalShare == 0 || Window->DxUpdateId == 0 || Window->AnimFlags != 0 ||
         ((Window->LayerFlags & DWM_LWA_ALPHA) && Window->Alpha < 255) ||
-        (Window->LayerFlags & (DWM_LWA_COLORKEY | DWM_WINDOW_PREMULTIPLIED_ALPHA |
+        (Window->LayerFlags & (DWM_LWA_COLORKEY |
                                DWM_WINDOW_DX_PREMULTIPLIED_ALPHA | DWM_WINDOW_SHAPED)) ||
         (Window->BlurFlags & DWM_BLUR_ENABLE) ||
         (Window->BackdropType == DWM_BACKDROP_TRANSIENT && Window->BackdropOpacity < 255 &&
@@ -3510,6 +3512,7 @@ DwmD3dBegin(ULONG BackdropColor, const BYTE *BackdropPixels, BOOL RefreshBackdro
     State.NextConstants = State.ConstantsHead;
     ++State.Frame;
     State.BlurOwnerValid = FALSE;
+    State.PointerDrawn = FALSE;
     /* Flatten pre-animation window snapshots while State.Surfaces still holds
      * the previous frame's intact Base and DX textures. */
     PrepareAnimationSnapshots();
@@ -3642,7 +3645,7 @@ FadingClientRect(const DWM_WIN *Window, LONG OriginX, LONG OriginY, RECT *Rect)
     DWM_GPU_WINDOW_GEOMETRY Owner, Client;
 
     return (Window->LayerFlags & DWM_LWA_ALPHA) && Window->Alpha < 255 &&
-           !(Window->LayerFlags & (DWM_LWA_COLORKEY | DWM_WINDOW_PREMULTIPLIED_ALPHA | DWM_WINDOW_DX_PREMULTIPLIED_ALPHA)) &&
+           !(Window->LayerFlags & (DWM_LWA_COLORKEY | DWM_WINDOW_DX_PREMULTIPLIED_ALPHA)) &&
            DwmGpuWindowGeometry(Window, OriginX, OriginY, &Owner) && DwmGpuClientGeometry(Window, &Owner, &Client) &&
            DwmGpuDamageBounds(Rect, State.Width, State.Height, Client.Left, Client.Top, Client.Left + Client.Width,
                               Client.Top + Client.Height) &&
@@ -5073,10 +5076,16 @@ DwmD3dDrawPointer(const RECT *Rect)
     SetRectangle(Data, Rect->left, Rect->top, Rect->right, Rect->bottom);
     /* The pointer lies above every window, so also above the occluder. */
     State.OccluderActive = FALSE;
-    return Draw(State.Canvas, PointerSprite, Clip, Data, State.PointerImage.View, NULL, FALSE, TRUE) &&
-           (State.PointerInvert.View == NULL ||
-            Draw(State.Canvas, PointerSprite, Clip, Data, State.PointerInvert.View, NULL, FALSE, FALSE, NULL,
-                 State.InvertBlend));
+    BOOL Drawn = Draw(State.Canvas, PointerSprite, Clip, Data, State.PointerImage.View, NULL, FALSE, TRUE) &&
+                 (State.PointerInvert.View == NULL ||
+                  Draw(State.Canvas, PointerSprite, Clip, Data, State.PointerInvert.View, NULL, FALSE, FALSE, NULL,
+                       State.InvertBlend));
+    if (Drawn)
+    {
+        State.PointerDrawn = TRUE;
+        State.PointerRect = *Rect;
+    }
+    return Drawn;
 }
 
 /* A canvas part in an output's coordinates, grown to whole 64-pixel blocks. */
@@ -5217,6 +5226,15 @@ DwmD3dEnd(void)
             }
             State.Clip = Clip;
             State.Draw = Draw;
+            if (State.PointerDrawn)
+            {
+                DwmD3dDrawPointer(&State.PointerRect);
+                DwmRepairAdd(&State.Repair, State.PointerRect);
+                RECT PointerBlock;
+                UnbindTextures();
+                if (OutputBlock(State.OutputRect, State.PointerRect, &PointerBlock))
+                    CopyBlock(State.BackBuffer, State.OutputRect, PointerBlock);
+            }
             State.OverlayCount = 0;
             OutputDamage(State.OutputRect, Damage);
             Present.DirtyRectsCount = Damage.Count;

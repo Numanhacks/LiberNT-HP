@@ -1132,7 +1132,11 @@ BatteryClassIoctl(PVOID ClassData,
             Irp->IoStatus.Information = ReturnedLength;
             if (!NT_SUCCESS(Status))
             {
-                DPRINT1("QueryInformation failed (0x%x)\n", Status);
+                if (Status == STATUS_INVALID_DEVICE_REQUEST)
+                    DPRINT("QueryInformation unsupported (level %u, status 0x%x)\n",
+                           BattQueryInfo->InformationLevel, Status);
+                else
+                    DPRINT1("QueryInformation failed (0x%x)\n", Status);
             }
             break;
 

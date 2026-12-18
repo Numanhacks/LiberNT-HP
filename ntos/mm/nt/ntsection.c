@@ -2448,6 +2448,9 @@ MiMapSectionView(
     if (!NT_SUCCESS(Status))
         return Status;
 
+    if ((AllocationType & SEC_NO_CHANGE) != 0)
+        MiSetVadNoChange(Space, Base, TRUE);
+
     *BaseAddress = (PVOID)(ULONG_PTR)Base;
     *ViewSize = (SIZE_T)Size;
 

@@ -61,7 +61,7 @@ USBSTOR_FdoHandleDeviceRelations(
             }
         }
 
-        DeviceRelations = ExAllocatePoolWithTag(PagedPool, sizeof(DEVICE_RELATIONS) + (DeviceCount - 1) * sizeof(PDEVICE_OBJECT), USB_STOR_TAG);
+        DeviceRelations = ExAllocatePoolWithTag(PagedPool, sizeof(DEVICE_RELATIONS) + (DeviceCount > 0 ? DeviceCount - 1 : 0) * sizeof(PDEVICE_OBJECT), USB_STOR_TAG);
         if (!DeviceRelations)
         {
             Irp->IoStatus.Information = 0;
@@ -89,10 +89,11 @@ USBSTOR_FdoHandleDeviceRelations(
 
         Irp->IoStatus.Information = (ULONG_PTR)DeviceRelations;
         Irp->IoStatus.Status = STATUS_SUCCESS;
+        IoCompleteRequest(Irp, IO_NO_INCREMENT);
+        return STATUS_SUCCESS;
     }
 
-    IoCopyCurrentIrpStackLocationToNext(Irp);
-
+    IoSkipCurrentIrpStackLocation(Irp);
     return IoCallDriver(DeviceExtension->LowerDeviceObject, Irp);
 }
 
@@ -237,18 +238,36 @@ USBSTOR_FdoHandleStartDevice(
     USBSTOR_DumpDeviceDescriptor(DeviceExtension->DeviceDescriptor);
 #endif
 
-    // Check that this device uses bulk transfers and is SCSI
+    // Check that this device exposes a bulk-only SCSI interface (skip UAS/non-BOT alt settings)
+    {
+        PUSB_COMMON_DESCRIPTOR CommonDesc = (PUSB_COMMON_DESCRIPTOR)DeviceExtension->ConfigurationDescriptor;
+        ULONG_PTR EndPtr = (ULONG_PTR)DeviceExtension->ConfigurationDescriptor +
+                           DeviceExtension->ConfigurationDescriptor->wTotalLength;
 
-    InterfaceDesc = (PUSB_INTERFACE_DESCRIPTOR)((ULONG_PTR)DeviceExtension->ConfigurationDescriptor + sizeof(USB_CONFIGURATION_DESCRIPTOR));
-    ASSERT(InterfaceDesc->bDescriptorType == USB_INTERFACE_DESCRIPTOR_TYPE);
-    ASSERT(InterfaceDesc->bLength == sizeof(USB_INTERFACE_DESCRIPTOR));
+        InterfaceDesc = NULL;
+        while ((ULONG_PTR)CommonDesc + sizeof(USB_COMMON_DESCRIPTOR) <= EndPtr && CommonDesc->bLength != 0)
+        {
+            if (CommonDesc->bDescriptorType == USB_INTERFACE_DESCRIPTOR_TYPE &&
+                CommonDesc->bLength >= sizeof(USB_INTERFACE_DESCRIPTOR))
+            {
+                PUSB_INTERFACE_DESCRIPTOR Candidate = (PUSB_INTERFACE_DESCRIPTOR)CommonDesc;
+                if (Candidate->bInterfaceProtocol == USB_PROTOCOL_BULK)
+                {
+                    InterfaceDesc = Candidate;
+                    break;
+                }
+            }
+            CommonDesc = (PUSB_COMMON_DESCRIPTOR)((ULONG_PTR)CommonDesc + CommonDesc->bLength);
+        }
+    }
 
-    DPRINT("bInterfaceSubClass %x\n", InterfaceDesc->bInterfaceSubClass);
-    if (InterfaceDesc->bInterfaceProtocol != USB_PROTOCOL_BULK)
+    if (InterfaceDesc == NULL)
     {
         DPRINT1("USB Device is not a bulk only device and is not currently supported\n");
         return STATUS_NOT_SUPPORTED;
     }
+
+    DPRINT("bInterfaceSubClass %x\n", InterfaceDesc->bInterfaceSubClass);
 
     if (InterfaceDesc->bInterfaceSubClass == USB_SUBCLASS_UFI)
     {
@@ -295,6 +314,8 @@ USBSTOR_FdoHandleStartDevice(
         DeviceExtension->InstanceCount++;
 
     } while(Index < DeviceExtension->MaxLUN);
+
+    IoInvalidateDeviceRelations(DeviceObject, BusRelations);
 
 #if 0
     //

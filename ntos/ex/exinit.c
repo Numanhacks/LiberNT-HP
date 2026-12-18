@@ -1012,6 +1012,20 @@ ExpInitializeExecutive(
     SharedUserData->TickCountMultiplier = ExpTickCountMultiplier;
 
     SharedUserData->CyclesPerYield = ExpMeasureCyclesPerYield();
+    {
+        LARGE_INTEGER QpcFreq = {{0}};
+        LARGE_INTEGER QpcNow = KeQueryPerformanceCounter(&QpcFreq);
+        ULONG BootCookie;
+
+        if (SharedUserData->QpcFrequency == 0 && QpcFreq.QuadPart != 0)
+            SharedUserData->QpcFrequency = QpcFreq.QuadPart;
+
+        BootCookie = (ULONG)(QpcNow.LowPart ^ QpcNow.HighPart ^
+                             (ULONG)(ULONG_PTR)LoaderBlock ^ 0x5A3C96A5u);
+        if (BootCookie == 0)
+            BootCookie = 0x5A3C96A5u;
+        SharedUserData->Cookie = BootCookie;
+    }
 
     KiArchBootMark(BootMarkHal);
     ExArchPostHalInitSystemPhase0();

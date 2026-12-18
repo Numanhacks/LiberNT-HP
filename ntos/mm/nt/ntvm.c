@@ -1099,6 +1099,12 @@ MiQueryRegionInformation(
         AllocationBase = Info.AllocationBase;
         Region.AllocationBase = (PVOID)(ULONG_PTR)AllocationBase;
         Region.AllocationProtect = MiProtectionToWin32(Info.AllocationProtect);
+        if (Info.Type == MI_MEM_PRIVATE)
+            Region.Private = 1;
+        else if (Info.Type == MI_MEM_IMAGE)
+            Region.MappedImage = 1;
+        else if (Info.Type == MI_MEM_MAPPED)
+            Region.MappedDataFile = 1;
 
         Query = AllocationBase;
         while (NT_SUCCESS(MiQueryVirtualMemory(Space, Query, &Info)) &&

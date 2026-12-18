@@ -1785,7 +1785,6 @@ MiProtectVirtualMemoryEx(
     if (*RegionSize == 0 || End <= Start)
         return STATUS_INVALID_PARAMETER;
 
-    if (!MI_PROT_IS_WRITABLE(NewProtection) || MI_PROT_IS_GUARD(NewProtection))
     {
         BOOLEAN NoChange;
 

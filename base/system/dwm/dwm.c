@@ -1754,7 +1754,7 @@ DwmComposeLoop(HANDLE hStopEvent)
                                        (LONGLONG)hdr->ContentB - g_originY);
                     }
                 }
-                if (g_pointer.Composed)
+                if (!IsRectEmpty(&g_pointer.Drawn))
                 {
                     DwmUnionDamage(&pl, &pt, &pr, &pb, damageParts, &damagePartCount,
                                    ARRAYSIZE(damageParts), &damageOverflow,
@@ -1762,6 +1762,9 @@ DwmComposeLoop(HANDLE hStopEvent)
                                    (LONGLONG)g_pointer.Drawn.top - g_originY,
                                    (LONGLONG)g_pointer.Drawn.right - g_originX,
                                    (LONGLONG)g_pointer.Drawn.bottom - g_originY);
+                }
+                if (g_pointer.Composed && g_pointer.Valid)
+                {
                     DwmUnionDamage(&pl, &pt, &pr, &pb, damageParts, &damagePartCount,
                                    ARRAYSIZE(damageParts), &damageOverflow,
                                    (LONGLONG)g_pointer.Rect.left - g_originX,
@@ -1899,14 +1902,17 @@ DwmComposeLoop(HANDLE hStopEvent)
                     if (DwmGpuComposeMirror(hdcScreen, screenRead))
                         screenMirrorPrimed = TRUE;
                 }
+                RECT pointerDrawnRect;
+                SetRectEmpty(&pointerDrawnRect);
                 if (gpuFrame && g_pointer.Composed && g_pointer.Valid)
                 {
                     RECT PointerRect = g_pointer.Rect;
 
                     OffsetRect(&PointerRect, -g_originX, -g_originY);
                     gpuFrame = DwmGpuComposePointer(&PointerRect);
+                    if (gpuFrame)
+                        pointerDrawnRect = g_pointer.Rect;
                 }
-                g_pointer.Drawn = g_pointer.Rect;
 
                 DwmStatThreadTime(&statDrawCpuEnd);
                 if (statDrawCpuStart.Valid && statDrawCpuEnd.Valid)
@@ -1932,6 +1938,7 @@ DwmComposeLoop(HANDLE hStopEvent)
                     TracePresentEnd = DptNow();
                 if (gpuResult == DWM_GPU_COMPLETE || gpuResult == DWM_GPU_DEFERRED)
                 {
+                    g_pointer.Drawn = pointerDrawnRect;
                     DwmStatCounter(&statPresentEnd);
                     AckTrace = DptBegin(&g_DwmPresentTrace, DPT_ACK);
                     for (i = 0; i < hdr->Count; ++i)

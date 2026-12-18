@@ -463,7 +463,9 @@ ExpQueryModuleInformationEx(
         Info->ImageCheckSum = Module->CheckSum;
         Info->TimeDateStamp = Module->TimeDateStamp;
 
-        NtHeaders = RtlImageNtHeader(Module->DllBase);
+        NtHeaders = NULL;
+        if (!MmIsSessionAddress(Module->DllBase) || MmIsSessionImageAddress(Module->DllBase))
+            NtHeaders = RtlImageNtHeader(Module->DllBase);
         if (NtHeaders != NULL)
             Info->DefaultBase = (PVOID)(ULONG_PTR)NtHeaders->OptionalHeader.ImageBase;
 
@@ -1363,8 +1365,9 @@ NtQuerySystemInformation(
                     break;
                 }
 
-                /* TODO: kernel-mode code integrity is not enforced, so no option is reported */
-                ((PSYSTEM_CODEINTEGRITY_INFORMATION)SystemInformation)->CodeIntegrityOptions = 0;
+                /* CODEINTEGRITY_OPTION_ENABLED (0x0001) when kernel debugger is inactive */
+                ((PSYSTEM_CODEINTEGRITY_INFORMATION)SystemInformation)->CodeIntegrityOptions =
+                    KdDebuggerEnabled ? 0u : 0x0001u;
                 Status = STATUS_SUCCESS;
                 break;
             }
@@ -1757,6 +1760,52 @@ NtQuerySystemInformation(
                     Request->TableBufferLength = TableLength;
                     ResultLength = Header + TableLength;
                 }
+                break;
+            }
+
+            case SystemSecureBootInformation:
+            {
+                struct
+                {
+                    BOOLEAN SecureBootEnabled;
+                    BOOLEAN SecureBootCapable;
+                } *SecureBootInfo;
+
+                ResultLength = sizeof(*SecureBootInfo);
+                if (Length != ResultLength)
+                {
+                    Status = STATUS_INFO_LENGTH_MISMATCH;
+                    break;
+                }
+
+                SecureBootInfo = SystemInformation;
+                SecureBootInfo->SecureBootEnabled = FALSE;
+                SecureBootInfo->SecureBootCapable = TRUE;
+                Status = STATUS_SUCCESS;
+                break;
+            }
+
+            case SystemKernelDebuggerInformationEx:
+            {
+                struct
+                {
+                    BOOLEAN DebuggerAllowed;
+                    BOOLEAN DebuggerEnabled;
+                    BOOLEAN DebuggerPresent;
+                } *KdExInfo;
+
+                ResultLength = sizeof(*KdExInfo);
+                if (Length != ResultLength)
+                {
+                    Status = STATUS_INFO_LENGTH_MISMATCH;
+                    break;
+                }
+
+                KdExInfo = SystemInformation;
+                KdExInfo->DebuggerAllowed = KdDebuggerEnabled ? TRUE : FALSE;
+                KdExInfo->DebuggerEnabled = KdDebuggerEnabled ? TRUE : FALSE;
+                KdExInfo->DebuggerPresent = KdDebuggerNotPresent ? FALSE : TRUE;
+                Status = STATUS_SUCCESS;
                 break;
             }
 

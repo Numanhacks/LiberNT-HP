@@ -699,7 +699,8 @@ DwmChromeRenderExtendedButtons(const DWM_WIN *Window, LONG OriginX, LONG OriginY
     LONG CaptionHeight = DwmChromeCaptionHeight(Window);
     BOOL HasDwmCaption = ((Window->ChromeFlags & (DWM_CHROME_NO_REDIRECTION | DWM_CHROME_DWM_CAPTION)) != 0) &&
                          (Window->ChromeFlags & DWM_CHROME_HAS_CAPTION) != 0 &&
-                         CaptionHeight > 0;
+                         CaptionHeight > 0 &&
+                         Window->ClientY > max(Window->FrameBorderY, 2L);
     /* Frameless / custom-titlebar apps (Steam, Electron, Discord, Rust GPUI)
      * collapse the top NC area via WM_NCCALCSIZE and often pass a 1px shadow
      * margin to DwmExtendFrameIntoClientArea or use WS_EX_NOREDIRECTIONBITMAP.
@@ -866,7 +867,8 @@ DwmChromeRenderWindow(const DWM_WIN *Window, LONG OriginX, LONG OriginY)
     BOOL NoRedirection = (Window->ChromeFlags & DWM_CHROME_NO_REDIRECTION) != 0;
     BOOL HasDwmCaption = ((Window->ChromeFlags & (DWM_CHROME_NO_REDIRECTION | DWM_CHROME_DWM_CAPTION)) != 0) &&
                          (Window->ChromeFlags & DWM_CHROME_HAS_CAPTION) != 0 &&
-                         Window->CaptionHeight > 0;
+                         Window->CaptionHeight > 0 &&
+                         Window->ClientY > max(Window->FrameBorderY, 2L);
     BOOL HasBorder = !Classic &&
                      (Window->ChromeFlags & DWM_CHROME_HAS_BORDER) != 0 &&
                      Window->BorderColor != DWM_COLOR_NONE;
