@@ -20,6 +20,7 @@ extern void func_ProcessCommandLine(void);
 extern void func_Projection(void);
 extern void func_Repository(void);
 extern void func_SerialPort(void);
+extern void func_ServicePath(void);
 extern void func_SystemInfo(void);
 extern void func_USBHub(void);
 
@@ -37,6 +38,7 @@ const struct test winetest_testlist[] =
     { "Projection", func_Projection },
     { "Repository", func_Repository },
     { "SerialPort", func_SerialPort },
+    { "ServicePath", func_ServicePath },
     { "SystemInfo", func_SystemInfo },
     { "USBHub", func_USBHub },
     { 0, 0 }

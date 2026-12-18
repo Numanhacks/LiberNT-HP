@@ -10,6 +10,7 @@ host_c_test(NAME usb.xhci_slot_topology SOURCE t_xhci_slot_topology.c COMPONENT 
 host_c_test(NAME usb.hidusb_hid_descriptor SOURCE t_hidusb_hid_descriptor.c COMPONENT hidusb)
 host_c_test(NAME usb.config_total_length.usbccgp SOURCE t_config_total_length_ccgp.c COMPONENT usbccgp)
 host_c_test(NAME usb.config_total_length.usbstor SOURCE t_config_total_length_stor.c COMPONENT usbstor)
+host_c_test(NAME usb.usbstor_fields SOURCE t_usbstor_fields.c COMPONENT usbstor)
 host_c_test(NAME usb.config_total_length.bthusb SOURCE t_config_total_length_bth.c COMPONENT bthusb)
 host_c_test(NAME usb.hidusb_select_config SOURCE t_hidusb_select_config.c COMPONENT hidusb)
 host_c_test(NAME usb.usbohci_split_halt SOURCE t_usbohci_split_halt.c COMPONENT usbohci)

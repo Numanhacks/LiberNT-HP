@@ -246,6 +246,25 @@ USBSTOR_PdoStopRequests(
 
 //---------------------------------------------------------------------
 //
+// fields.c routines
+//
+ULONG
+USBSTOR_CopyFieldTrimmed(
+    IN PUCHAR Name,
+    OUT PCHAR Buffer,
+    IN ULONG MaxLength);
+
+ULONG
+USBSTOR_GetFieldLength(
+    IN PUCHAR Name,
+    IN ULONG MaxLength);
+
+ULONG
+USBSTOR_GetSerialFieldLength(
+    IN PUSB_STRING_DESCRIPTOR SerialNumber);
+
+//---------------------------------------------------------------------
+//
 // misc.c routines
 //
 

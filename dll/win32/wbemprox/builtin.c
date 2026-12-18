@@ -796,6 +796,7 @@ static const struct column col_service[] =
     { L"AcceptStop",    CIM_BOOLEAN },
     { L"DisplayName",   CIM_STRING|COL_FLAG_DYNAMIC },
     { L"Name",          CIM_STRING|COL_FLAG_DYNAMIC|COL_FLAG_KEY },
+    { L"PathName",      CIM_STRING|COL_FLAG_DYNAMIC },
     { L"ProcessID",     CIM_UINT32 },
     { L"ServiceType",   CIM_STRING },
     { L"StartMode",     CIM_STRING },
@@ -1807,6 +1808,7 @@ struct record_service
     int          accept_stop;
     const WCHAR *displayname;
     const WCHAR *name;
+    const WCHAR *pathname;
     UINT32       process_id;
     const WCHAR *servicetype;
     const WCHAR *startmode;
@@ -7495,6 +7497,7 @@ static enum fill_status fill_service( struct table *table, const struct expr *co
         rec->accept_stop    = (status->dwControlsAccepted & SERVICE_ACCEPT_STOP) ? -1 : 0;
         rec->displayname    = wcsdup( services[i].lpDisplayName );
         rec->name           = wcsdup( services[i].lpServiceName );
+        rec->pathname       = config->lpBinaryPathName ? wcsdup( config->lpBinaryPathName ) : NULL;
         rec->process_id     = status->dwProcessId;
         rec->servicetype    = get_service_type( status->dwServiceType );
         rec->startmode      = get_service_startmode( config->dwStartType );

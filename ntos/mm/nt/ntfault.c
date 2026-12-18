@@ -270,8 +270,19 @@ MmAccessFaultEx(
     if (Status == STATUS_NO_MEMORY)
         Status = STATUS_IN_PAGE_ERROR;
 
-    if (!NT_SUCCESS(Status) && Process == NULL)
-        DbgPrintEx(DPFLTR_DEFAULT_ID, DPFLTR_ERROR_LEVEL, "Kernel page fault at %p, access %u, not resolved: %08lx\n", Address, (ULONG)Access, Status);
+    if (!NT_SUCCESS(Status) && Mode == KernelMode && Process == NULL)
+    {
+        PEPROCESS CurrentProcess = PsGetCurrentProcess();
+        PVOID Pc = (TrapInformation != NULL) ? (PVOID)KeGetTrapFramePc((PKTRAP_FRAME)TrapInformation) : NULL;
+
+        DbgPrintEx(DPFLTR_DEFAULT_ID, DPFLTR_ERROR_LEVEL,
+                   "Kernel page fault at %p, access %u, not resolved: %08lx (pid %lu, tid %lu, image %s, pc %p)\n",
+                   Address, (ULONG)Access, Status,
+                   (ULONG)(ULONG_PTR)PsGetCurrentProcessId(),
+                   (ULONG)(ULONG_PTR)PsGetCurrentThreadId(),
+                   CurrentProcess ? (PCSZ)CurrentProcess->ImageFileName : "?",
+                   Pc);
+    }
 
     return Status;
 }

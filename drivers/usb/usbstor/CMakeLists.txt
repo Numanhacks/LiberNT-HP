@@ -6,6 +6,7 @@ list(APPEND SOURCE
     descriptor.c
     disk.c
     fdo.c
+    fields.c
     misc.c
     pdo.c
     queue.c

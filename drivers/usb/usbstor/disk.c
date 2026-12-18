@@ -480,28 +480,6 @@ USBSTOR_HandleInternalDeviceControl(
     return Status;
 }
 
-ULONG
-USBSTOR_GetFieldLength(
-    IN PUCHAR Name,
-    IN ULONG MaxLength)
-{
-    ULONG Index;
-    ULONG LastCharacterPosition = 0;
-
-    // scan the field and return last position which contains a valid character
-    for(Index = 0; Index < MaxLength; Index++)
-    {
-        if (Name[Index] != ' ')
-        {
-            // trim white spaces from field
-            LastCharacterPosition = Index;
-        }
-    }
-
-    // convert from zero based index to length
-    return LastCharacterPosition + 1;
-}
-
 NTSTATUS
 USBSTOR_HandleQueryProperty(
     IN PDEVICE_OBJECT DeviceObject,
@@ -570,14 +548,7 @@ USBSTOR_HandleQueryProperty(
         FieldLengthProduct = USBSTOR_GetFieldLength(InquiryData->ProductId, 16);
         FieldLengthRevision = USBSTOR_GetFieldLength(InquiryData->ProductRevisionLevel, 4);
 
-        if (FDODeviceExtension->SerialNumber)
-        {
-            FieldLengthSerialNumber = wcslen(FDODeviceExtension->SerialNumber->bString);
-        }
-        else
-        {
-            FieldLengthSerialNumber = 0;
-        }
+        FieldLengthSerialNumber = USBSTOR_GetSerialFieldLength(FDODeviceExtension->SerialNumber);
 
         TotalLength = FIELD_OFFSET(STORAGE_DEVICE_DESCRIPTOR, RawDeviceProperties) + INQUIRYDATABUFFERSIZE +
                       FieldLengthVendor + FieldLengthProduct + FieldLengthRevision + 3 +
@@ -621,7 +592,9 @@ USBSTOR_HandleQueryProperty(
 
         if (FieldLengthSerialNumber)
         {
-            RtlInitUnicodeString(&SerialNumber, FDODeviceExtension->SerialNumber->bString);
+            SerialNumber.Buffer = FDODeviceExtension->SerialNumber->bString;
+            SerialNumber.Length = (USHORT)(FieldLengthSerialNumber * sizeof(WCHAR));
+            SerialNumber.MaximumLength = SerialNumber.Length;
 
             AnsiString.Buffer = (PCHAR)Buffer;
             AnsiString.Length = 0;

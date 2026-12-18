@@ -1796,7 +1796,7 @@ PortFdoRetryBusyRequest(
 
     Count = InterlockedIncrement(&Retries);
     if (Count <= 3 || (Count & 0xFF) == 0)
-        DPRINT1("Storport: the miniport is busy, requeueing request %p (%ld so far)\n", Irp, Count);
+        DPRINT("Storport: the miniport is busy, requeueing request %p (%ld so far)\n", Irp, Count);
 
     PdoExtension = PortFdoRequestUnit(Irp);
     ASSERT(PdoExtension != NULL);
