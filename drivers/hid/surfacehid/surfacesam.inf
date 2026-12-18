@@ -1,0 +1,43 @@
+; PROJECT:     LiberNT Surface Serial Hub Bus Driver
+; LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+; COPYRIGHT:   Copyright 2026 LiberNT Contributors
+
+[Version]
+Signature = "$Windows NT$"
+Class = System
+ClassGUID = {4D36E97D-E325-11CE-BFC1-08002BE10318}
+Provider = %LiberNT%
+DriverVer = 12/18/2026,1.0.0.0
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[Manufacturer]
+%SurfaceMfg% = SurfaceMfg,NTamd64
+
+[SurfaceMfg.NTamd64]
+%SurfaceSam.DeviceDesc% = SurfaceSam_Inst,ACPI\MSHW0084
+%SurfaceSam.DeviceDesc% = SurfaceSam_Inst,ACPI\VEN_MSHW&DEV_0084
+
+[SurfaceSam_Inst.NT]
+CopyFiles = SurfaceSam_CopyFiles
+
+[SurfaceSam_CopyFiles]
+surfacesam.sys
+
+[SurfaceSam_Inst.NT.Services]
+AddService = surfacesam,0x00000002,SurfaceSam_Service
+
+[SurfaceSam_Service]
+DisplayName = %SurfaceSam.ServiceDesc%
+ServiceType = 1
+StartType = 3
+ErrorControl = 1
+ServiceBinary = %12%\surfacesam.sys
+LoadOrderGroup = Extended Base
+
+[Strings]
+LiberNT = "LiberNT Project"
+SurfaceMfg = "Microsoft Surface"
+SurfaceSam.DeviceDesc = "Surface Serial Hub"
+SurfaceSam.ServiceDesc = "LiberNT Surface Serial Hub Bus Driver"

@@ -1,0 +1,44 @@
+; PROJECT:     LiberNT Surface KIP HID Minidriver
+; LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+; COPYRIGHT:   Copyright 2026 LiberNT Contributors
+
+[Version]
+Signature = "$Windows NT$"
+Class = HIDClass
+ClassGUID = {745a17a0-74d3-11d0-b6fe-00a0c90f57da}
+Provider = %LiberNT%
+DriverVer = 12/18/2026,1.0.0.0
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[Manufacturer]
+%SurfaceMfg% = SurfaceMfg,NTamd64
+
+[SurfaceMfg.NTamd64]
+%SurfaceHid.DeviceDesc% = SurfaceHid_Inst,SURFACE_SAM\HID_KIP
+
+[SurfaceHid_Inst.NT]
+CopyFiles = SurfaceHid_CopyFiles
+
+[SurfaceHid_CopyFiles]
+surfacehid.sys
+hidclass.sys
+hidparse.sys
+
+[SurfaceHid_Inst.NT.Services]
+AddService = surfacehid,0x00000002,SurfaceHid_Service
+
+[SurfaceHid_Service]
+DisplayName = %SurfaceHid.ServiceDesc%
+ServiceType = 1
+StartType = 3
+ErrorControl = 1
+ServiceBinary = %12%\surfacehid.sys
+LoadOrderGroup = Extended Base
+
+[Strings]
+LiberNT = "LiberNT Project"
+SurfaceMfg = "Microsoft Surface"
+SurfaceHid.DeviceDesc = "Surface KIP HID Device"
+SurfaceHid.ServiceDesc = "LiberNT Surface KIP HID Minidriver"
