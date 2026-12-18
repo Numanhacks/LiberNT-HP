@@ -232,4 +232,16 @@ DxgkDisplayCoreEdidPhysicalSize(
     return FALSE;
 }
 
+/* --- HARDWARE\DEVICEMAP\VIDEO ----------------------------------------- */
+
+/* MaxObjectNumber once \Device\Video<DeviceNumber> is published, from the value stored when it is written (MAXULONG: none) */
+FORCEINLINE
+ULONG
+DxgkDeviceMapCoreMaxAfterPublish(
+    _In_ ULONG StoredMax,
+    _In_ ULONG DeviceNumber)
+{
+    return (StoredMax == MAXULONG || StoredMax < DeviceNumber) ? DeviceNumber : StoredMax;
+}
+
 #endif /* _DXGK_DISPLAY_CORE_H_ */
