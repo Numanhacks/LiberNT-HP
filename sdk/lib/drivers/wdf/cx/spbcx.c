@@ -841,6 +841,7 @@ SpbCxEvtIoInCallerContext(
         switch (Parameters.Parameters.DeviceIoControl.IoControlCode)
         {
             case IOCTL_SPB_EXECUTE_SEQUENCE:
+            case IOCTL_SPB_FULL_DUPLEX:
                 Status = SpbCxCaptureTransferList(Request, Context);
                 if (!NT_SUCCESS(Status))
                 {

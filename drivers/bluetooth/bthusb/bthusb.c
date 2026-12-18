@@ -256,7 +256,8 @@ BthUsbEvtD0Entry(
     NTSTATUS Status;
 
     UNREFERENCED_PARAMETER(PreviousState);
-    Dev->IntelBootloader = Dev->VendorId == 0x8087 && Dev->ProductId == 0x0033;
+    Dev->IntelBootloader = Dev->VendorId == 0x8087 &&
+                           (Dev->ProductId == 0x0029 || Dev->ProductId == 0x0033);
     Dev->IntelDownloadComplete = FALSE;
     Dev->IntelBootComplete = FALSE;
     Dev->IntelDownloadStatus = STATUS_DEVICE_NOT_READY;

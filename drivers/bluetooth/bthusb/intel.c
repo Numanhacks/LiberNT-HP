@@ -18,6 +18,10 @@ typedef struct _BTHUSB_INTEL_VERSION
     ULONG CnviBt;
     UCHAR ImageType;
     UCHAR SecureEngine;
+    BOOLEAN Legacy;
+    UCHAR HwVariant;
+    UCHAR HwRevision;
+    UCHAR FwRevision;
 } BTHUSB_INTEL_VERSION;
 
 static ULONG
@@ -88,11 +92,40 @@ BthUsbIntelParseVersion(const UCHAR *Data, ULONG Length, BTHUSB_INTEL_VERSION *V
 }
 
 static NTSTATUS
+BthUsbIntelParseLegacyVersion(const UCHAR *Data, ULONG Length, BTHUSB_INTEL_VERSION *Version)
+{
+    RtlZeroMemory(Version, sizeof(*Version));
+    if (Length < 10 || Data[0] != 0)
+        return STATUS_DEVICE_DATA_ERROR;
+    if (Data[1] != 0x37)
+        return STATUS_NOT_SUPPORTED;
+    Version->Legacy = TRUE;
+    Version->HwVariant = Data[2];
+    Version->HwRevision = Data[3];
+    Version->FwRevision = Data[5];
+    Version->SecureEngine = 0;
+    if (Data[4] == 0x06)
+        Version->ImageType = 1;
+    else if (Data[4] == 0x23)
+        Version->ImageType = 3;
+    else
+        return STATUS_NOT_SUPPORTED;
+    return STATUS_SUCCESS;
+}
+
+static NTSTATUS
 BthUsbIntelReadVersion(PBTHUSB_DEVICE Dev, BTHUSB_INTEL_VERSION *Version)
 {
     UCHAR Parameter = 0xff, Result[255];
     ULONG Length;
     NTSTATUS Status;
+
+    if (Dev->ProductId == 0x0029)
+    {
+        Status = BthUsbHciCommand(Dev, 0xfc05, NULL, 0, Result, sizeof(Result), &Length);
+        if (!NT_SUCCESS(Status)) return Status;
+        return BthUsbIntelParseLegacyVersion(Result, Length, Version);
+    }
 
     Status = BthUsbHciCommand(Dev, 0xfc05, &Parameter, 1, Result, sizeof(Result), &Length);
     if (!NT_SUCCESS(Status)) return Status;
@@ -112,8 +145,16 @@ BthUsbIntelReadFile(const BTHUSB_INTEL_VERSION *Version, PCWSTR Suffix, PUCHAR *
 
     *Buffer = NULL;
     *Length = 0;
-    Status = RtlStringCbPrintfW(Name, sizeof(Name), L"\\SystemRoot\\System32\\drivers\\intel\\ibt-%04x-%04x.%s",
-                               BthUsbIntelNamePart(Version->CnviTop), BthUsbIntelNamePart(Version->CnvrTop), Suffix);
+    if (Version->Legacy)
+    {
+        Status = RtlStringCbPrintfW(Name, sizeof(Name), L"\\SystemRoot\\System32\\drivers\\intel\\ibt-%u-%u-%u.%s",
+                                    Version->HwVariant, Version->HwRevision, Version->FwRevision, Suffix);
+    }
+    else
+    {
+        Status = RtlStringCbPrintfW(Name, sizeof(Name), L"\\SystemRoot\\System32\\drivers\\intel\\ibt-%04x-%04x.%s",
+                                    BthUsbIntelNamePart(Version->CnviTop), BthUsbIntelNamePart(Version->CnvrTop), Suffix);
+    }
     if (!NT_SUCCESS(Status)) return Status;
     RtlInitUnicodeString(&Path, Name);
     InitializeObjectAttributes(&Attributes, &Path, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
@@ -301,7 +342,7 @@ BthUsbIntelInitialize(PBTHUSB_DEVICE Dev)
     if (!NT_SUCCESS(Status)) goto Done;
     Status = BthUsbIntelSecureSend(Dev, 2, Firmware + (Version.SecureEngine ? 868 : 388), Version.SecureEngine ? 96 : 256);
     if (!NT_SUCCESS(Status)) goto Done;
-    Offset = End = 964;
+    Offset = End = Version.Legacy ? 644 : 964;
     while (End < Length)
     {
         End += 3 + (ULONG)Firmware[End + 2];

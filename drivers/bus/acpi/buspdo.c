@@ -903,7 +903,10 @@ BuspAreConnectionControllersReady(
         AcpiController = BuspFindAcpiPdoByHandle(FdoData, Handle);
         if (AcpiController)
         {
+            Ready = BuspIsControllerReady(AcpiController->Common.Self);
             ObDereferenceObject(AcpiController->Common.Self);
+            if (!Ready)
+                break;
             continue;
         }
 

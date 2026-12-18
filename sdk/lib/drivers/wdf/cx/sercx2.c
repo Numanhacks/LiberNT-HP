@@ -77,6 +77,7 @@ typedef struct _SERCX2_TRANSACTION
 
 typedef struct _SERCX2_DEVICE_CONTEXT
 {
+    WDFDEVICE DeviceHandle;
     PWDF_DRIVER_GLOBALS ClientGlobals;
     SERCX2_CONFIG Config;
     WDF_OBJECT_ATTRIBUTES RequestAttributes;
@@ -470,7 +471,9 @@ WDFDEVICE
 SerCx2DeviceHandle(
     _In_ PSERCX2_DEVICE_CONTEXT Device)
 {
-    return SerCx2GetPioTransmitContext(Device->PioTransmit)->Device;
+    if (Device->DeviceHandle != NULL)
+        return Device->DeviceHandle;
+    return Device->PioTransmit != NULL ? SerCx2GetPioTransmitContext(Device->PioTransmit)->Device : NULL;
 }
 
 static
@@ -1484,7 +1487,9 @@ SerCx2EvtIoWrite(
 
     UNREFERENCED_PARAMETER(Length);
 
-    if (Device->PioTransmit == NULL)
+    if (Device->PioTransmit == NULL &&
+        Device->SystemDmaTransmit == NULL &&
+        Device->CustomTransmit == NULL)
     {
         WdfRequestComplete(Request, STATUS_NOT_SUPPORTED);
         return;
@@ -1516,7 +1521,9 @@ SerCx2EvtIoRead(
 
     UNREFERENCED_PARAMETER(Length);
 
-    if (Device->PioReceive == NULL)
+    if (Device->PioReceive == NULL &&
+        Device->SystemDmaReceive == NULL &&
+        Device->CustomReceive == NULL)
     {
         WdfRequestComplete(Request, STATUS_NOT_SUPPORTED);
         return;
@@ -1923,10 +1930,13 @@ SerCx2DdiInitializeDevice(
     QueueConfig.EvtIoRead = SerCx2EvtIoRead;
     QueueConfig.EvtIoWrite = SerCx2EvtIoWrite;
     QueueConfig.EvtIoDeviceControl = SerCx2EvtIoDeviceControl;
+    QueueConfig.EvtIoInternalDeviceControl = SerCx2EvtIoDeviceControl;
     QueueConfig.EvtIoStop = SerCx2EvtIoStop;
     Status = WdfIoQueueCreate(DeviceHandle, &QueueConfig, WDF_NO_OBJECT_ATTRIBUTES, &Device->Queue);
     if (!NT_SUCCESS(Status))
         return Status;
+
+    Device->DeviceHandle = DeviceHandle;
 
     Status = WdfDeviceCreateDeviceInterface(DeviceHandle, &GUID_DEVINTERFACE_RESOURCE_HUB_CONTROLLER, NULL);
     if (!NT_SUCCESS(Status))

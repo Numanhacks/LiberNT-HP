@@ -30,6 +30,8 @@ bthci.dll
 
 [ReactOS]
 %BTUSB.DeviceDesc%=BthUsb.Dev, USB\Class_E0&SubClass_01&Prot_01
+%BTUSB.DeviceDesc%=BthUsb.Dev, USB\VID_8087&PID_0029
+%BTUSB.DeviceDesc%=BthUsb.Dev, USB\VID_8087&PID_0033
 %BthMini.DeviceDesc%=BthMini.Dev, MS_BTHX_BTHMINI
 %BthAuth.DeviceDesc%=BthAuth.Dev, BTH\WINEBTHAUTH
 %BthLeDevice.DeviceDesc%=BthLeRaw.Dev, BTHLE\GenericDevice

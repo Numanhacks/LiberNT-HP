@@ -404,7 +404,7 @@ MonitorBrightnessFromMiniport3(
     Brightness->MinMillinits = MinNits;
     Brightness->MaxMillinits = MaxNits;
     Brightness->StepMillinits = StepNits;
-    for (Index = 0; Index < MONITOR_BRIGHTNESS_LEVELS; Index++)
+    for (Index = 1; Index < MONITOR_BRIGHTNESS_LEVELS; Index++)
         MonitorAddLevel(Brightness, Index);
 
     RtlZeroMemory(&Current, sizeof(Current));
@@ -439,7 +439,11 @@ MonitorBrightnessFromMiniport(
     if (NT_SUCCESS(Status))
     {
         for (Index = 0; Index < min(Count, sizeof(Levels)); Index++)
+        {
+            if (Levels[Index] == 0 && Count > 1)
+                continue;
             MonitorAddLevel(Brightness, Levels[Index]);
+        }
     }
     if (!NT_SUCCESS(Status) || Brightness->LevelCount == 0)
     {
@@ -574,26 +578,28 @@ MonitorBrightnessApplyLocked(
     if (Level == Brightness->Current)
         return STATUS_SUCCESS;
 
+    UCHAR Applied = MonitorNearestLevel(Brightness, Level);
+
     if (Brightness->Source == MonitorBrightnessKmd)
     {
-        Status = Brightness->Interface.SetBrightness(Brightness->Interface.Context, MonitorNearestLevel(Brightness, Level));
+        Status = Brightness->Interface.SetBrightness(Brightness->Interface.Context, Applied);
     }
     else if (Brightness->Source == MonitorBrightnessKmd3)
     {
         DXGK_BRIGHTNESS_SET_IN SetIn;
 
         RtlZeroMemory(&SetIn, sizeof(SetIn));
-        SetIn.BrightnessMillinits = MonitorPercentToMillinits(Brightness, MonitorNearestLevel(Brightness, Level));
+        SetIn.BrightnessMillinits = MonitorPercentToMillinits(Brightness, Applied);
         SetIn.TransitionTimeMs = 0;
         Status = Brightness->Interface3.SetBrightness(Brightness->Interface3.Context, Brightness->ChildUid, &SetIn);
     }
     else
     {
-        Status = MonitorAcpiSetLevel(DeviceExtension, MonitorNearestLevel(Brightness, Level));
+        Status = MonitorAcpiSetLevel(DeviceExtension, Applied);
     }
     if (NT_SUCCESS(Status))
     {
-        Brightness->Current = Level;
+        Brightness->Current = Applied;
         *Changed = TRUE;
     }
     return Status;
@@ -705,6 +711,8 @@ MonitorBrightnessHotkey(
     if (NotifyCode == ACPI_NOTIFY_INC_BRIGHTNESS_HOTKEY || NotifyCode == ACPI_NOTIFY_CYCLE_BRIGHTNESS_HOTKEY)
     {
         Target = (UCHAR)min(((Current + 9) / 5) * 5, 100);
+        if (Target <= Current && Current < 100)
+            Target = (UCHAR)(Current + 1);
         Next = Brightness->Levels[Brightness->LevelCount - 1];
         for (Index = 0; Index < Brightness->LevelCount; Index++)
         {
@@ -715,14 +723,16 @@ MonitorBrightnessHotkey(
             }
         }
         if (NotifyCode == ACPI_NOTIFY_CYCLE_BRIGHTNESS_HOTKEY &&
-            Current == Brightness->Levels[Brightness->LevelCount - 1])
+            Current >= Brightness->Levels[Brightness->LevelCount - 1])
         {
             Next = Brightness->Levels[0];
         }
     }
     else if (NotifyCode == ACPI_NOTIFY_DEC_BRIGHTNESS_HOTKEY)
     {
-        Target = Current >= 5 ? (UCHAR)(((Current - 5) / 5) * 5) : 0;
+        Target = Current >= 5 ? (UCHAR)(((Current - 5) / 5) * 5) : Brightness->Levels[0];
+        if (Target >= Current && Current > Brightness->Levels[0])
+            Target = (UCHAR)(Current - 1);
         for (Index = Brightness->LevelCount; Index > 0; Index--)
         {
             if (Brightness->Levels[Index - 1] <= Target)

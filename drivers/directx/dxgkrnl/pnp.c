@@ -2758,16 +2758,27 @@ DxgkpChildPdoPnpDispatch(
             {
                 Status = DxgkpChildQueryAcpiInterface(ChildExt, Stack);
             }
+            else if (IsEqualGUID(Stack->Parameters.QueryInterface.InterfaceType,
+                                 &DxgkpGuidDevinterfaceBrightness) ||
+                     IsEqualGUID(Stack->Parameters.QueryInterface.InterfaceType,
+                                 &DxgkpGuidDevinterfaceBrightness2) ||
+                     IsEqualGUID(Stack->Parameters.QueryInterface.InterfaceType,
+                                 &DxgkpGuidDevinterfaceBrightness3))
+            {
+                Status = DxgkpMiniportQueryInterface(ChildExt->ParentAdapter,
+                                                     ChildExt->Descriptor.ChildUid,
+                                                     Stack);
+                if (Status == STATUS_NOT_SUPPORTED)
+                {
+                    Status = DxgkpMiniportQueryInterface(ChildExt->ParentAdapter,
+                                                         DISPLAY_ADAPTER_HW_ID,
+                                                         Stack);
+                }
+            }
             else
             {
                 Status = DxgkpMiniportQueryInterface(ChildExt->ParentAdapter,
-                                                     (IsEqualGUID(Stack->Parameters.QueryInterface.InterfaceType,
-                                                                  &DxgkpGuidDevinterfaceBrightness) ||
-                                                      IsEqualGUID(Stack->Parameters.QueryInterface.InterfaceType,
-                                                                  &DxgkpGuidDevinterfaceBrightness2) ||
-                                                      IsEqualGUID(Stack->Parameters.QueryInterface.InterfaceType,
-                                                                  &DxgkpGuidDevinterfaceBrightness3)) ?
-                                                         DISPLAY_ADAPTER_HW_ID : ChildExt->Descriptor.ChildUid,
+                                                     ChildExt->Descriptor.ChildUid,
                                                      Stack);
             }
             if (Status == STATUS_NOT_SUPPORTED)

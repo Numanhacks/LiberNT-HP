@@ -278,6 +278,21 @@ RhCreateClose(
             if (Entry)
                 InterlockedIncrement(&Entry->ReferenceCount);
             ExReleaseFastMutex(&RhConnectionLock);
+            if (Entry &&
+                Entry->Class == CM_RESOURCE_CONNECTION_CLASS_SERIAL &&
+                (Entry->Type == CM_RESOURCE_CONNECTION_TYPE_SERIAL_UART ||
+                 Entry->Type == CM_RESOURCE_CONNECTION_TYPE_SERIAL_SPI) &&
+                Entry->ControllerDevice != NULL &&
+                !RhShouldReparse(Entry) &&
+                KeGetCurrentIrql() == PASSIVE_LEVEL)
+            {
+                ULONG Attempt;
+                LARGE_INTEGER Delay;
+
+                Delay.QuadPart = -100000LL; /* 10 ms */
+                for (Attempt = 0; Attempt < 50 && !RhShouldReparse(Entry); Attempt++)
+                    KeDelayExecutionThread(KernelMode, FALSE, &Delay);
+            }
             if (Entry && RhShouldReparse(Entry))
             {
                 Status = RhReparseToController(FileObject, Entry);

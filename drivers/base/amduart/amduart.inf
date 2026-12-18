@@ -1,0 +1,50 @@
+; PROJECT:     LiberNT AMD FCH DesignWare UART driver
+; LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+; PURPOSE:     AMD FCH DesignWare UART driver installation file
+; COPYRIGHT:   Copyright 2026 LiberNT Contributors
+
+[Version]
+Signature="$Windows NT$"
+Class=System
+ClassGUID={4D36E97D-E325-11CE-BFC1-08002BE10318}
+Provider=%ProviderName%
+CatalogFile=amduart.cat
+DriverVer=12/18/2026,1.0.0.0
+
+[DestinationDirs]
+DefaultDestDir=12
+
+[Manufacturer]
+%ManufacturerName%=AmdMfg,NTamd64
+
+[AmdMfg.NTamd64]
+%AMDUART.DeviceDesc%=AMDUART_Inst,ACPI\AMDI0020
+%AMDUART.DeviceDesc%=AMDUART_Inst,ACPI\AMDI0022
+
+[AMDUART_Inst.NT]
+CopyFiles=AMDUART_CopyFiles.NT
+
+[AMDUART_CopyFiles.NT]
+amduart.sys
+
+[AMDUART_Inst.NT.Services]
+AddService=amduart,0x00000002,AMDUART_Service_Inst
+
+[AMDUART_Service_Inst]
+ServiceType=1
+StartType=3
+ErrorControl=1
+ServiceBinary=%12%\amduart.sys
+LoadOrderGroup=Extended Base
+
+[SourceDisksNames]
+1=%DiskName%,,,
+
+[SourceDisksFiles]
+amduart.sys=1
+
+[Strings]
+ProviderName="LiberNT Project"
+ManufacturerName="AMD"
+DiskName="AMD FCH DesignWare UART Driver Disk"
+AMDUART.DeviceDesc="AMD FCH DesignWare UART Controller"
