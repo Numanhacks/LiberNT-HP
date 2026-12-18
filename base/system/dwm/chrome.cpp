@@ -707,7 +707,7 @@ DwmChromeRenderExtendedButtons(const DWM_WIN *Window, LONG OriginX, LONG OriginY
      * Only draw system caption buttons when the window has a real caption or
      * extends the top frame into the client area. */
     BOOL HasExtendedButtons = !HasDwmCaption &&
-                              (CaptionHeight > 0 || Window->BackdropNcExtend > 1) &&
+                              (CaptionHeight > 0 || Window->BackdropNcExtend > 0) &&
                               ((Window->LayerFlags & DWM_WINDOW_FRAME_ALPHA) != 0 ||
                                (NoRedirection && (Window->CaptionState & DWM_CAPTION_STATE_VALID) != 0));
     if (!HasExtendedButtons)

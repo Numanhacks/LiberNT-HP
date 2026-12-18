@@ -878,12 +878,12 @@ ThemeDwmHasCaptionButtons(HWND hWnd, const WINDOWINFO *wi)
         return FALSE;
     /* Frameless / custom-titlebar apps (OpenCode, Electron, Discord, Steam, Tauri,
      * Rust GPUI) keep WS_CAPTION|WS_SYSMENU for snapping/animations but collapse the
-     * top non-client area via WM_NCCALCSIZE and draw their own - [] X buttons.
-     * Do not publish or hit-test OS caption buttons unless there is a real top NC
-     * caption or a real top frame extension (> 1px; stored as top + 1). */
+     * top non-client area via WM_NCCALCSIZE without extending the top DWM frame
+     * (cyTopHeight == 0; stored as top + 1, so <= 1). Apps like Chrome pass
+     * cyTopHeight >= 1 (stored >= 2) and rely on DWM caption buttons. */
     if (!(wi->dwStyle & WS_MINIMIZE) &&
         wi->rcClient.top - wi->rcWindow.top <= (LONG)wi->cyWindowBorders &&
-        (ULONG_PTR)GetPropW(hWnd, DWM_PROP_BACKDROP_NC_EXTEND) <= 2)
+        (ULONG_PTR)GetPropW(hWnd, DWM_PROP_BACKDROP_NC_EXTEND) <= 1)
         return FALSE;
     pwndData = ThemeGetWndData(hWnd);
     if (!pwndData)

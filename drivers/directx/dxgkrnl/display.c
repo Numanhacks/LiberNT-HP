@@ -7549,7 +7549,10 @@ DxgkpSourceDisplayControl(
             {
                 if (DxgkpGetOffDesktopSourceSize(Adapter, Display->VidPnSourceId, &Width, &Height))
                 {
-                    DxgkpFillSourceDisplayMode((PVIDEO_MODE_INFORMATION)Buffer, Width, Height);
+                    DxgkpFillSourceDisplayMode((PVIDEO_MODE_INFORMATION)Buffer, Width, Height,
+                                               DXGK_DISPLAY_DEFAULT_REFRESH_RATE,
+                                               DXGK_DISPLAY_DEFAULT_WIDTH_MM,
+                                               DXGK_DISPLAY_DEFAULT_HEIGHT_MM);
                     *BytesReturned = sizeof(VIDEO_MODE_INFORMATION);
                 }
                 return STATUS_SUCCESS;
