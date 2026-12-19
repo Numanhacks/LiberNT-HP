@@ -3994,6 +3994,42 @@ DxgkGpuVaDestroyProcess(
         return;
 
 #if (REACTOS_WDDM_TARGET_LEVEL >= 2000)
+    /* Drain pending page-table updates before destroying miniport state. */
+    if (Process->PageTableFenceId != 0)
+        (VOID)DxgkPagingWaitForFence(Adapter, Process->PageTableFenceId, GPUVA_PAGING_SYNC_TIMEOUT_MS);
+
+    /*
+     * A successful CreateProcess owns one DestroyProcess callback even when
+     * the miniport selected NULL as its opaque process context. Destroy the
+     * miniport process before releasing GPUVA ranges, pins, or page tables so
+     * a failed DDI call preserves ownership.
+     */
+    if (Process->MiniportProcessCreated)
+    {
+        if (DxgkpGpuVaProcessDdiTableAvailable(Adapter) &&
+            DXGK_CB_FULL(Adapter, DxgkDdiDestroyProcess) != NULL &&
+            DxgkAcquireMiniportCallback(Adapter))
+        {
+            NTSTATUS Status = STATUS_UNSUCCESSFUL;
+
+            Status = DXGK_CB_FULL(Adapter, DxgkDdiDestroyProcess)(
+                         Adapter->MiniportDeviceContext,
+                         Process->hMiniportProcess);
+            DxgkReleaseMiniportCallback(Adapter);
+
+            if (!NT_SUCCESS(Status))
+            {
+                DPRINT1("DxgkGpuVaDestroyProcess: "
+                        "DxgkDdiDestroyProcess failed 0x%08lx; preserving GPUVA ownership\n",
+                        Status);
+                return;
+            }
+        }
+
+        Process->MiniportProcessCreated = FALSE;
+        Process->hMiniportProcess = NULL;
+    }
+
     /* Free all GPU VA ranges. */
     ExAcquireFastMutex(&Process->GpuVaLock);
     {
@@ -4013,41 +4049,8 @@ DxgkGpuVaDestroyProcess(
     GpuVaPinFreeAll(Process);
     ExReleaseFastMutex(&Process->GpuVaLock);
 
-    /* Free the software page tables (root included).  Releasing a table's
-     * placement is a paging submission, so this runs outside GpuVaLock;
-     * teardown owns the process exclusively at this point. */
-    if (Process->PageTableFenceId != 0)
-        (VOID)DxgkPagingWaitForFence(Adapter, Process->PageTableFenceId, GPUVA_PAGING_SYNC_TIMEOUT_MS);
+    /* Free the software page tables (root included). */
     GpuVaFreePageTables(Process);
-
-    /*
-     * A successful CreateProcess owns one DestroyProcess callback even when
-     * the miniport selected NULL as its opaque process context.
-     */
-    if (Process->MiniportProcessCreated)
-    {
-        if (DxgkpGpuVaProcessDdiTableAvailable(Adapter) &&
-            DXGK_CB_FULL(Adapter, DxgkDdiDestroyProcess) != NULL &&
-            DxgkAcquireMiniportCallback(Adapter))
-        {
-            NTSTATUS Status = STATUS_UNSUCCESSFUL;
-
-            Status = DXGK_CB_FULL(Adapter, DxgkDdiDestroyProcess)(
-                         Adapter->MiniportDeviceContext,
-                         Process->hMiniportProcess);
-            DxgkReleaseMiniportCallback(Adapter);
-
-            if (!NT_SUCCESS(Status))
-            {
-                DPRINT1("DxgkGpuVaDestroyProcess: "
-                        "DxgkDdiDestroyProcess failed 0x%08lx\n",
-                        Status);
-            }
-        }
-
-        Process->MiniportProcessCreated = FALSE;
-        Process->hMiniportProcess = NULL;
-    }
 
     Process->GpuVaRangeCount = 0;
 #endif

@@ -137,6 +137,13 @@ CURSORICON_ConvertPngToBmpIcon(
         png_set_palette_to_rgb(png_ptr);
     else if (colorType == PNG_COLOR_TYPE_GRAY || colorType == PNG_COLOR_TYPE_GRAY_ALPHA)
         png_set_gray_to_rgb(png_ptr);
+    {
+        png_bytep transAlpha = NULL;
+        int numTrans = 0;
+        png_color_16p transColor = NULL;
+        if (png_get_tRNS(png_ptr, info_ptr, &transAlpha, &numTrans, &transColor))
+            png_set_tRNS_to_alpha(png_ptr);
+    }
     png_set_scale_16(png_ptr); /* Convert 16-bit channels to 8-bit */
     png_read_update_info(png_ptr, info_ptr);
 
@@ -149,8 +156,12 @@ CURSORICON_ConvertPngToBmpIcon(
 
     int channels = png_get_channels(png_ptr, info_ptr);
     int rowbytes = png_get_rowbytes(png_ptr, info_ptr);
-    int imageSize = height * rowbytes;
-    TRACE("rowbytes %d, channels %d, imageSize %d\n", rowbytes, channels, imageSize);
+    int dstRowBytes = channels * (int)width;
+    int dstStride = (dstRowBytes + 3) & ~3;
+    int dstPad = dstStride - dstRowBytes;
+    int imageSize = (int)height * dstStride;
+    TRACE("rowbytes %d, dstStride %d, channels %d, imageSize %d\n",
+          rowbytes, dstStride, channels, imageSize);
 
     /* Allocate rows data */
     png_bytepp rows = png_malloc(png_ptr, sizeof(png_bytep) * height);
@@ -191,15 +202,16 @@ CURSORICON_ConvertPngToBmpIcon(
         for (int i = height - 1; i >= 0; i--)
         {
             png_bytep row = rows[i];
-            for (int j = 0; j < channels * width; j += channels)
+            for (int j = 0; j < dstRowBytes; j += channels)
             {
-                *pb++ = row[j + 2]; /* Red */
+                *pb++ = row[j + 2]; /* Blue */
                 *pb++ = row[j + 1]; /* Green */
-                *pb++ = row[j + 0]; /* Blue */
+                *pb++ = row[j + 0]; /* Red */
                 if (channels == 4)
                     *pb++ = row[j + 3]; /* Alpha */
             }
-            pb += (channels * width) % 4;
+            for (int p = 0; p < dstPad; p++)
+                *pb++ = 0;
         }
     }
 
@@ -228,6 +240,7 @@ CURSORICON_ConvertPngToBmpIcon(
     info.biPlanes = 1;
     info.biBitCount = bpp;
     info.biCompression = BI_RGB;
+    info.biSizeImage = (DWORD)imageSize;
 
     /* Build CURSORICONFILEDIR */
     CURSORICONFILEDIR cifd = { 0, 1, 1 };
@@ -257,7 +270,7 @@ CURSORICON_ConvertPngToBmpIcon(
     pb += sizeof(info);
     RtlCopyMemory(pb, imageBytes, imageSize);
     pb += imageSize;
-    RtlFillMemory(pb, maskSize, 0xFF); /* Mask bits for AND operation */
+    RtlZeroMemory(pb, maskSize); /* Opaque AND mask; alpha channel controls transparency */
 
     HeapFree(GetProcessHeap(), 0, imageBytes);
     return pbBmpIcon;
@@ -1076,11 +1089,17 @@ get_best_icon_file_entry(
         }
         /* Let's assume there's always one plane */
         fakeEntry->wPlanes = 1;
-        /* We must get the bitcount from the BITMAPINFOHEADER itself */
-        if (((BITMAPINFOHEADER *)((char *)dir + entry->dwDIBOffset))->biSize == sizeof(BITMAPCOREHEADER))
-            fakeEntry->wBitCount = ((BITMAPCOREHEADER *)((char *)dir + entry->dwDIBOffset))->bcBitCount;
-        else
-            fakeEntry->wBitCount = ((BITMAPINFOHEADER *)((char *)dir + entry->dwDIBOffset))->biBitCount;
+        /* We must get the bitcount from the BITMAPINFOHEADER itself, or PNG header */
+        {
+            static const BYTE pngSig[PNG_CHECK_SIG_SIZE] = { 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
+            const BYTE *entryData = (const BYTE *)dir + entry->dwDIBOffset;
+            if (entry->dwDIBSize >= PNG_CHECK_SIG_SIZE && memcmp(entryData, pngSig, PNG_CHECK_SIG_SIZE) == 0)
+                fakeEntry->wBitCount = 32;
+            else if (((const BITMAPINFOHEADER *)entryData)->biSize == sizeof(BITMAPCOREHEADER))
+                fakeEntry->wBitCount = ((const BITMAPCOREHEADER *)entryData)->bcBitCount;
+            else
+                fakeEntry->wBitCount = ((const BITMAPINFOHEADER *)entryData)->biBitCount;
+        }
         fakeEntry->dwBytesInRes = entry->dwDIBSize;
         fakeEntry->wResId = i + 1;
     }
@@ -3600,8 +3619,10 @@ HICON WINAPI CreateIconFromResourceEx(
             CURSORICONFILEDIR *dir = (CURSORICONFILEDIR *)pbBmpIcon;
             CURSORICONFILEDIRENTRY *entry = &dir->idEntries[0]; /* Only one entry */
 
-            /* A bit of preparation */
+            /* A bit of preparation - preserve requested icon size and rt */
             RtlZeroMemory(&cursorData, sizeof(cursorData));
+            cursorData.cx = cxDesired;
+            cursorData.cy = cyDesired;
             cursorData.rt = LOWORD(fIcon ? RT_ICON : RT_CURSOR);
 
             /* Can we load this BMP icon? */

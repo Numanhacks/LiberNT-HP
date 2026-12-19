@@ -509,7 +509,9 @@ DefWndSetIcon(PWND pWnd, WPARAM wParam, LPARAM lParam)
             hIconSmall = (HICON)lParam;
             break;
         case ICON_SMALL2:
-            ERR("FIXME: Set ICON_SMALL2 support!\n");
+            hIconOld = UserGetProp(pWnd, AtomIconSmall2, TRUE);
+            UserSetProp(pWnd, AtomIconSmall2, (HANDLE)lParam, TRUE);
+            break;
         default:
             break;
     }

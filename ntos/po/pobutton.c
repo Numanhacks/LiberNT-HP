@@ -168,6 +168,9 @@ PopHandleButtonEvent(
     {
         PopPublishLidState((Event & SYS_BUTTON_LID_OPEN) ? 1 : 0);
 
+        if ((Event & SYS_BUTTON_LID_OPEN) && !(Event & SYS_BUTTON_LID_INITIAL))
+            PopRequestDisplayState(PowerMonitorOn);
+
         /* TODO: Windows 11's lid-close action without a GUID_LIDCLOSE_ACTION value is not sourced; nothing is done then */
         if ((Event & SYS_BUTTON_LID_CLOSED) && !(Event & SYS_BUTTON_LID_INITIAL) && !(Event & SYS_BUTTON_WAKE))
             PopTakeButtonAction(&GUID_LIDCLOSE_ACTION, PowerActionNone);

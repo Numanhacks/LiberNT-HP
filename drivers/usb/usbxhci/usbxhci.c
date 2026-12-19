@@ -5423,6 +5423,11 @@ XHCI_CompleteSwEnumTransfer(
 {
     PXHCI_ENDPOINT Endpoint = Work->Endpoint;
     PXHCI_TRANSFER Transfer;
+    PVOID Extension = Work->Extension;
+    PVOID TransferParameters = NULL;
+    USBD_STATUS UsbdStatus = Work->UsbdStatus;
+    ULONG BytesTransferred = 0;
+    BOOLEAN ShouldComplete = FALSE;
     KIRQL OldIrql;
 
     /* The abort takes the same lock: USBPORT either sees a completed transfer or gets it back untouched */
@@ -5430,23 +5435,35 @@ XHCI_CompleteSwEnumTransfer(
     Transfer = XHCI_DetachSwEnumWorkLocked(Work);
     if (Transfer)
     {
-        Transfer->UsbdStatus = Work->UsbdStatus;
-        if (!USBD_SUCCESS(Work->UsbdStatus))
+        Transfer->UsbdStatus = UsbdStatus;
+        if (!USBD_SUCCESS(UsbdStatus))
             Transfer->BytesTransferred = 0;
 
         if (XhciRegPacket.UsbPortCompleteTransfer && Transfer->TransferParameters &&
             !InterlockedBitTestAndSet((volatile LONG *)&Transfer->Flags, XHCI_TRANSFER_FLAG_COMPLETED_BIT))
         {
-            XhciRegPacket.UsbPortCompleteTransfer(Work->Extension,
-                                                  Endpoint,
-                                                  Transfer->TransferParameters,
-                                                  Transfer->UsbdStatus,
-                                                  Transfer->BytesTransferred);
+            TransferParameters = Transfer->TransferParameters;
+            BytesTransferred = Transfer->BytesTransferred;
+            ShouldComplete = TRUE;
         }
     }
     KeReleaseSpinLock(&Endpoint->Lock, OldIrql);
 
+    /*
+     * Release the software-enumeration endpoint reference BEFORE invoking
+     * USBPORT completion so a synchronous default-pipe reopen/close from the
+     * callback never deadlocks waiting on this worker's own reference.
+     */
     XHCI_DereferenceEndpointForSwEnum(Endpoint);
+
+    if (ShouldComplete)
+    {
+        XhciRegPacket.UsbPortCompleteTransfer(Extension,
+                                              Endpoint,
+                                              TransferParameters,
+                                              UsbdStatus,
+                                              BytesTransferred);
+    }
 }
 
 static VOID NTAPI

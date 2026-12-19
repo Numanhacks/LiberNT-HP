@@ -153,22 +153,33 @@ OslGetParameters(
     if (!BcdGetString(Object, BcdLibraryString_LoadOptionsString, Text, RTL_NUMBER_OF(Text)))
         Text[0] = UNICODE_NULL;
 
-    if (BcdGetBoolean(Object, BcdOSLoaderBoolean_KernelDebuggerEnabled, &Enabled) && Enabled)
+    if (BcdGetBoolean(Object, BcdOSLoaderBoolean_KernelDebuggerEnabled, &Enabled))
     {
-        OslAppend(Parameters, L" DEBUG");
-
-        if (!(OslHasOption(Text, L"DEBUGGER=WINDBG") && OslHasOption(Text, L"DEBUGPORT=")) &&
-            BcdGetInteger(Object, BcdLibraryInteger_SerialDebuggerPort, &Integer))
+        if (Enabled)
         {
-            WCHAR Port[40];
-            RtlStringCchPrintfW(Port, RTL_NUMBER_OF(Port), L"DEBUGPORT=COM%I64u", Integer);
-            if (!OslHasOption(Text, Port))
-                OslAppend(Parameters, L" %s", Port);
-        }
+            OslAppend(Parameters, L" DEBUG");
 
-        if (!OslHasOption(Text, L"BAUDRATE=") &&
-            BcdGetInteger(Object, BcdLibraryInteger_SerialDebuggerBaudRate, &Integer))
-            OslAppend(Parameters, L" BAUDRATE=%I64u", Integer);
+            if (!(OslHasOption(Text, L"DEBUGGER=WINDBG") && OslHasOption(Text, L"DEBUGPORT=")) &&
+                BcdGetInteger(Object, BcdLibraryInteger_SerialDebuggerPort, &Integer))
+            {
+                WCHAR Port[40];
+                RtlStringCchPrintfW(Port, RTL_NUMBER_OF(Port), L"DEBUGPORT=COM%I64u", Integer);
+                if (!OslHasOption(Text, Port))
+                    OslAppend(Parameters, L" %s", Port);
+            }
+
+            if (!OslHasOption(Text, L"BAUDRATE=") &&
+                BcdGetInteger(Object, BcdLibraryInteger_SerialDebuggerBaudRate, &Integer))
+                OslAppend(Parameters, L" BAUDRATE=%I64u", Integer);
+        }
+        else if (!OslHasOption(Text, L"NODEBUG"))
+        {
+            /*
+             * Honor `bcdedit /set {current} debug off` even when the stored
+             * load options string still carries DEBUG/DEBUGPORT entries.
+             */
+            OslAppend(Parameters, L" NODEBUG");
+        }
     }
 
     if (Text[0])

@@ -567,6 +567,7 @@ MonitorBrightnessApplyLocked(
     _In_ PMONITOR_DEVICE_EXTENSION DeviceExtension,
     _Inout_ PMONITOR_BRIGHTNESS Brightness,
     _In_ UCHAR Level,
+    _In_ BOOLEAN Force,
     _Out_ PBOOLEAN Changed)
 {
     NTSTATUS Status;
@@ -575,7 +576,7 @@ MonitorBrightnessApplyLocked(
 
     ASSERT(KeAreApcsDisabled());
 
-    if (Level == Brightness->Current)
+    if (!Force && Level == Brightness->Current)
         return STATUS_SUCCESS;
 
     UCHAR Applied = MonitorNearestLevel(Brightness, Level);
@@ -652,7 +653,9 @@ MonitorBrightnessUpdate(
     if (SetDc)
         Brightness->Dc = min(Dc, 100);
     if (Apply)
-        Status = MonitorBrightnessApplyLocked(DeviceExtension, Brightness, Brightness->OnDc ? Brightness->Dc : Brightness->Ac,
+        Status = MonitorBrightnessApplyLocked(DeviceExtension, Brightness,
+                                              Brightness->OnDc ? Brightness->Dc : Brightness->Ac,
+                                              FALSE,
                                               &Changed);
     Current = Brightness->Current;
     KeReleaseMutex(&Brightness->Lock, FALSE);
@@ -889,6 +892,34 @@ MonitorBrightnessRevert(
     _In_ PMONITOR_DEVICE_EXTENSION DeviceExtension)
 {
     return MonitorBrightnessUpdate(DeviceExtension, FALSE, 0, FALSE, 0, TRUE);
+}
+
+NTSTATUS
+MonitorBrightnessRestore(
+    _In_ PMONITOR_DEVICE_EXTENSION DeviceExtension)
+{
+    PMONITOR_BRIGHTNESS Brightness = DeviceExtension->Brightness;
+    NTSTATUS Status;
+    BOOLEAN Changed = FALSE;
+    UCHAR Current;
+
+    PAGED_CODE();
+
+    if (!Brightness)
+        return STATUS_NOT_SUPPORTED;
+
+    KeWaitForSingleObject(&Brightness->Lock, Executive, KernelMode, FALSE, NULL);
+    Status = MonitorBrightnessApplyLocked(DeviceExtension,
+                                          Brightness,
+                                          Brightness->OnDc ? Brightness->Dc : Brightness->Ac,
+                                          TRUE,
+                                          &Changed);
+    Current = Brightness->Current;
+    KeReleaseMutex(&Brightness->Lock, FALSE);
+
+    if (Changed)
+        MonitorBrightnessChanged(DeviceExtension, Current);
+    return Status;
 }
 
 NTSTATUS

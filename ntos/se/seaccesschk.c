@@ -553,16 +553,57 @@ SepCheckList(
 
         if (Restricted && NT_SUCCESS(Status))
         {
-            ACCESS_MASK Second = 0;
-            NTSTATUS Status2;
+            BOOLEAN WriteRestricted =
+                (Context->Token->TokenFlags & TOKEN_WRITE_RESTRICTED) != 0;
+            ACCESS_MASK CheckMask = Desired;
+            ACCESS_MASK CheckAlready = AlreadyGranted & ~MandatoryDenied;
+            ACCESS_MASK NonWriteRights = 0;
 
-            Context->SidSet = SEP_SID_SET_RESTRICTED;
-            Status2 = SepCheckEntry(Context, Entry, Desired, AlreadyGranted & ~MandatoryDenied,
-                                    &Second);
+            if (WriteRestricted)
+            {
+                ACCESS_MASK WriteRights;
 
-            if (!NT_SUCCESS(Status2)) Status = Status2;
+                ASSERT(Context->GenericMapping != NULL);
+                WriteRights = (Context->GenericMapping->GenericWrite |
+                               DELETE | WRITE_DAC | WRITE_OWNER) &
+                              ~(READ_CONTROL | SYNCHRONIZE);
+                NonWriteRights = ~(WriteRights | MAXIMUM_ALLOWED);
+                CheckMask = (Desired & WriteRights) | (Desired & MAXIMUM_ALLOWED);
+                CheckAlready &= WriteRights;
+            }
 
-            Granted &= Second;
+            if (!WriteRestricted || CheckMask != 0 || CheckAlready != 0)
+            {
+                ACCESS_MASK Second = 0;
+                NTSTATUS Status2;
+
+                Context->SidSet = SEP_SID_SET_RESTRICTED;
+                Status2 = SepCheckEntry(Context, Entry, CheckMask, CheckAlready,
+                                        &Second);
+
+                if (WriteRestricted)
+                {
+                    if (Context->MaximumAllowed)
+                    {
+                        Granted = (Granted & NonWriteRights) | (Granted & Second);
+                        Status = (Granted != 0) ? STATUS_SUCCESS : Status2;
+                    }
+                    else if (!NT_SUCCESS(Status2))
+                    {
+                        Status = Status2;
+                        Granted = 0;
+                    }
+                    else
+                    {
+                        Granted = (Granted & NonWriteRights) | (Granted & Second);
+                    }
+                }
+                else
+                {
+                    if (!NT_SUCCESS(Status2)) Status = Status2;
+                    Granted &= Second;
+                }
+            }
         }
 
         /* A package may only do what its name, its capabilities or every package are also allowed */

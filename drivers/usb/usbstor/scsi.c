@@ -151,6 +151,14 @@ USBSTOR_IsCSWValid(
         return FALSE;
     }
 
+    if (Context->Csw->DataResidue > Context->Cbw->DataTransferLength)
+    {
+        DPRINT1("[USBSTOR] CSW DataResidue %lu exceeds CBW DataTransferLength %lu\n",
+                Context->Csw->DataResidue,
+                Context->Cbw->DataTransferLength);
+        return FALSE;
+    }
+
     return TRUE;
 }
 
@@ -237,6 +245,16 @@ USBSTOR_CSWCompletionRoutine(
     // finally check for CSW errors
     if (Context->Csw->Status == CSW_STATUS_COMMAND_PASSED)
     {
+        ULONG DeviceTransferred = Context->Cbw->DataTransferLength - Context->Csw->DataResidue;
+
+        if (Context->Csw->DataResidue != 0 &&
+            DeviceTransferred < Request->DataTransferLength)
+        {
+            Request->DataTransferLength = DeviceTransferred;
+            if (Request == FDODeviceExtension->ActiveSrb)
+                Request->SrbStatus = SRB_STATUS_DATA_OVERRUN;
+        }
+
         // should happen only when a sense request was sent
         if (Request != FDODeviceExtension->ActiveSrb)
         {

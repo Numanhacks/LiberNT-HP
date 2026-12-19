@@ -871,6 +871,7 @@ PCURICON_OBJECT FASTCALL NC_IconForWindow( PWND pWnd )
     HICON hIcon;
 
    hIcon = UserGetProp(pWnd, gpsi->atomIconSmProp, TRUE);
+   if (!hIcon) hIcon = UserGetProp(pWnd, AtomIconSmall2, TRUE);
    if (!hIcon) hIcon = UserGetProp(pWnd, gpsi->atomIconProp, TRUE);
 
    if (!hIcon && pWnd->pcls->spicnSm)

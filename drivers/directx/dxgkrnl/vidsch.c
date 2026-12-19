@@ -2045,17 +2045,11 @@ Recover:
      * silent rather than reporting an error.  The reset DDI is PASSIVE_LEVEL
      * only, which is why it happens here and not in the fault consumer.
      */
-    if ((FaultFlags & DXGK_PAGE_FAULT_ADAPTER_RESET_REQUIRED) != 0)
+    if ((FaultFlags & (DXGK_PAGE_FAULT_ADAPTER_RESET_REQUIRED |
+                       DXGK_PAGE_FAULT_FATAL_HARDWARE_ERROR)) != 0)
     {
-        DXGKRNL_ERR("VidSch: page fault flags 0x%lx require an adapter reset\n", FaultFlags);
+        DXGKRNL_ERR("VidSch: page fault flags 0x%lx require adapter recovery\n", FaultFlags);
         DxgkpRequestAdapterTimeoutRecovery(Adapter);
-    }
-    if ((FaultFlags & DXGK_PAGE_FAULT_FATAL_HARDWARE_ERROR) != 0)
-    {
-        /* TODO: FATAL_HARDWARE_ERROR asks for a bugcheck whose code is not documented */
-        DXGKRNL_ERR("VidSch: page fault flags 0x%lx report a fatal hardware "
-                    "error, which is not handled\n",
-                    FaultFlags);
     }
     KeAcquireSpinLock(&Engine->QueueLock, &OldIrql);
     /* A second fault can arrive after the reset while the first diagnostic
@@ -2966,7 +2960,9 @@ VidSchpKickEngine(
                 DXGKARG_SUBMITCOMMANDVIRTUAL VirtualArgs;
 
                 RtlZeroMemory(&VirtualArgs, sizeof(VirtualArgs));
-                VirtualArgs.hContext = SubmitArgs.hContext;
+                VirtualArgs.hContext = SubmitArgs.hContext != NULL
+                                       ? SubmitArgs.hContext
+                                       : Packet->MiniportContextHandle;
                 VirtualArgs.DmaBufferVirtualAddress = Packet->DmaBuffer->GpuVirtualAddress + SubmitArgs.DmaBufferSubmissionStartOffset;
                 VirtualArgs.DmaBufferSize = SubmitArgs.DmaBufferSubmissionEndOffset - SubmitArgs.DmaBufferSubmissionStartOffset;
                 VirtualArgs.pDmaBufferPrivateData = SubmitArgs.pDmaBufferPrivateData;

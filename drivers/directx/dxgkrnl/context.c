@@ -1938,8 +1938,6 @@ DxgkDestroyPagingSystemContext(
     if (Adapter == NULL)
         return STATUS_INVALID_PARAMETER;
 
-    DxgkPagingReleaseAperturePool(Adapter);
-    DxgkGpuVaReleasePageTablePool(Adapter);
     Context = Adapter->PagingSystemContext;
     Device = Adapter->PagingSystemDevice;
     if (Context != NULL)
@@ -1999,6 +1997,8 @@ DxgkDestroyPagingSystemContext(
         DxgkDereferenceProcessRecord(ProcessRecord);
     }
 
+    DxgkPagingReleaseAperturePool(Adapter);
+    DxgkGpuVaReleasePageTablePool(Adapter);
     return STATUS_SUCCESS;
 }
 

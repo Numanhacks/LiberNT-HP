@@ -101,6 +101,10 @@ MonitorBrightnessRevert(
     _In_ PMONITOR_DEVICE_EXTENSION DeviceExtension);
 
 NTSTATUS
+MonitorBrightnessRestore(
+    _In_ PMONITOR_DEVICE_EXTENSION DeviceExtension);
+
+NTSTATUS
 MonitorBrightnessDeviceControl(
     _In_ PMONITOR_DEVICE_EXTENSION DeviceExtension,
     _Inout_ PIRP Irp);
