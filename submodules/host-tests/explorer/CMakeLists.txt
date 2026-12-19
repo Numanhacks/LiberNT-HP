@@ -9,3 +9,10 @@ add_executable(explorer_tray_icon_alpha t_tray_icon_alpha.c)
 target_include_directories(explorer_tray_icon_alpha PRIVATE ${REACTOS_HOST_SOURCE_ROOT})
 target_compile_options(explorer_tray_icon_alpha PRIVATE -Wall -Wextra -Werror)
 add_test(NAME explorer.tray_icon_alpha COMMAND explorer_tray_icon_alpha)
+
+enable_language(CXX)
+
+host_c_test(NAME explorer.traywnd_nccalcsize SOURCE t_traywnd_nccalcsize.cpp COMPONENT explorer
+            INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/include ${REACTOS_HOST_SOURCE_ROOT}/sdk/lib/atl
+            DEFINES _ATL_NO_EXCEPTIONS
+            OPTIONS -fno-access-control)

@@ -835,6 +835,7 @@ struct _DXGKRNL_ADAPTER
     volatile LONG               MiniportStartFailed;
     volatile LONG               FirstPresentSucceeded;
     volatile LONG               BasicDisplayFallbackTriggered;
+    volatile LONG               DeviceFailed;
     BOOLEAN                     StartDeferred;
     PCM_RESOURCE_LIST           DeferredResources;
     PCM_RESOURCE_LIST           DeferredTranslatedResources;
@@ -1504,6 +1505,7 @@ struct _DXGKRNL_ADAPTER
     /* Memory-lifetime boundary: successful completion or confirmed abort.
      * Never use this to signal a client fence or report successful execution. */
     volatile ULONG              NodeLastTerminalFenceId[DXGK_MAX_TRACKED_NODES];
+    volatile ULONG              NodeResetSubmittedFenceId[DXGK_MAX_TRACKED_NODES];
     volatile LONG64             NextRedirectionFenceId;
     volatile LONG64             SubmittedFenceIdentities[DXGK_SUBMITTED_FENCE_IDENTITY_CAPACITY];
 

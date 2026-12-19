@@ -17,14 +17,21 @@
  * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
  */
 
+#include <assert.h>
 #include <stdarg.h>
 #include <stddef.h>
+#include <stdlib.h>
 
 #define COBJMACROS
 #include "windef.h"
 #include "winbase.h"
+#include "wingdi.h"
+#include "winuser.h"
 #include "winstring.h"
+#include "objbase.h"
+#include "roapi.h"
 #include "activation.h"
+#include "shellscalingapi.h"
 #include "wine/debug.h"
 
 #define WIDL_using_Windows_Foundation
@@ -37,9 +44,11 @@
 #define WIDL_using_Windows_UI
 #define WIDL_using_Windows_UI_Composition
 #include "windows.graphics.display.h"
+#include "windows.graphics.display.interop.h"
 #include "windows.graphics.capture.h"
 #include "windows.graphics.capture.interop.h"
 #include "windows.graphics.directx.direct3d11.interop.h"
+#include "windows.system.h"
 #include "d3d11.h"
 #include "dxgi.h"
 
@@ -85,3 +94,6 @@ extern IActivationFactory *capture_session_factory;
 
 #define DEFINE_IINSPECTABLE( pfx, iface_type, impl_type, base_iface )                              \
     DEFINE_IINSPECTABLE_( pfx, iface_type, impl_type, impl_from_##iface_type, iface_type##_iface, &impl->base_iface )
+
+HRESULT display_info_get_for_window( HWND window, REFIID riid, void **out );
+HRESULT display_info_get_for_monitor( HMONITOR monitor, REFIID riid, void **out );
